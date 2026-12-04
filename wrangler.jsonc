@@ -1,0 +1,50 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "outbox",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "observability": { "enabled": true },
+
+  // Cloudflare Email Service. Restrict senders with "allowed_sender_addresses" if you like.
+  "send_email": [{ "name": "EMAIL" }],
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "outbox",
+      // Run `npx wrangler d1 create outbox` and paste the id here.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+
+  "queues": {
+    "producers": [{ "binding": "WEBHOOK_QUEUE", "queue": "outbox-webhooks" }],
+    "consumers": [
+      // Subscribe this queue to "Email Sending" events for each sending domain (dashboard > Queues > Subscriptions).
+      { "queue": "outbox-events", "max_batch_size": 50, "max_retries": 5, "dead_letter_queue": "outbox-events-dlq" },
+      // Outgoing webhook deliveries, retried with backoff.
+      { "queue": "outbox-webhooks", "max_batch_size": 25, "max_retries": 8, "dead_letter_queue": "outbox-webhooks-dlq" }
+    ]
+  },
+
+  // Sends scheduled emails that are due.
+  "triggers": { "crons": ["* * * * *"] },
+
+  // Dashboard (built by Vite). API paths are handled by the Worker first.
+  "assets": {
+    "directory": "./dashboard/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/emails*", "/api-keys*", "/webhooks*", "/domains*", "/stats*", "/t/*", "/health"]
+  },
+
+  "vars": {
+    // Public URL of this deployment, used for open/click tracking links in scheduled sends.
+    "PUBLIC_URL": "",
+    "TRACK_OPENS": "false",
+    "TRACK_CLICKS": "false"
+  }
+  // Secret: ADMIN_TOKEN (wrangler secret put ADMIN_TOKEN)
+}

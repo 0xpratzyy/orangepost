@@ -1,0 +1,37 @@
+{
+  "name": "outbox",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Open-source, Resend-compatible email API you deploy to your own Cloudflare account.",
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "npm run build:dashboard && wrangler dev",
+    "dev:dashboard": "vite --config dashboard/vite.config.ts",
+    "build:dashboard": "vite build --config dashboard/vite.config.ts",
+    "db:migrate:local": "wrangler d1 migrations apply outbox --local",
+    "db:migrate": "wrangler d1 migrations apply outbox --remote",
+    "deploy": "npm run build:dashboard && wrangler d1 migrations apply outbox --remote && wrangler deploy",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p dashboard/tsconfig.json"
+  },
+  "dependencies": {
+    "hono": "^4.13.23",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261201.1",
+    "@fontsource-variable/geist": "^5.3.0",
+    "@fontsource-variable/geist-mono": "^5.3.0",
+    "@phosphor-icons/react": "^2.1.10",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "wrangler": "^4.170.0"
+  }
+}
