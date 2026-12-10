@@ -5,12 +5,13 @@ import { fileURLToPath } from "node:url";
 
 const root = fileURLToPath(new URL(".", import.meta.url));
 const target = "http://localhost:8787";
-const paths = ["/emails", "/api-keys", "/webhooks", "/domains", "/stats", "/health", "/t"];
+const paths = ["/emails", "/audiences", "/contacts", "/segments", "/topics", "/contact-properties", "/settings", "/logs", "/usage", "/broadcasts", "/templates", "/assets", "/suppressions", "/api-keys", "/webhooks", "/domains", "/stats", "/health", "/t/", "/u/", "/a/"];
 
 export default defineConfig({
   root,
   plugins: [react(), tailwindcss()],
-  build: { outDir: "dist", emptyOutDir: true },
+  // "_app" (not Vite's default "assets") so it never collides with the Worker's /assets API route.
+  build: { outDir: "dist", emptyOutDir: true, assetsDir: "_app" },
   server: {
     proxy: Object.fromEntries(paths.map((p) => [p, { target, changeOrigin: true }])),
   },

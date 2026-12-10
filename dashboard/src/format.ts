@@ -7,7 +7,11 @@ export function parseTime(v?: string | null): Date | null {
 }
 export function abs(v?: string | null): string {
   const d = parseTime(v);
-  return d ? d.toLocaleString(undefined, { year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" }) : "";
+  if (!d) return "";
+  // One format everywhere: "Dec 9, 2026 · 21:53:01" (24h, viewer's local zone), matching the trace stamps.
+  const date = d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+  const time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  return `${date} · ${time}`;
 }
 export function rel(v?: string | null): string {
   const d = parseTime(v);

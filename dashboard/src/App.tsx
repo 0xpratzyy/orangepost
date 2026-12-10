@@ -1,186 +1,503 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
-  CaretLeft, EnvelopeSimple, Globe, House, Key, List, ListChecks, MagnifyingGlass, SignOut, SquaresFour, WebhooksLogo, X,
+  ArrowSquareOut, BookOpen, CaretDoubleLeft, Copy, DotsThreeVertical, Globe, List as ListIcon, ListChecks, MagnifyingGlass, SignOut, X,
 } from "@phosphor-icons/react";
-import { signOut, useApi, useAuth, type Webhook } from "./api";
+import {
+  broadcastsApi, settingsApi, signOut, useApi, useAuth,
+  type BroadcastListItem, type Domain, type List, type SetupStatus, type Stats, type Webhook,
+} from "./api";
+import { parseTime, rel } from "./format";
 import { href, navigate, useRoute } from "./router";
-import { Login, Wordmark } from "./Login";
-import { Ticker } from "./Ticker";
-import { Overview } from "./pages/Overview";
-import { Emails } from "./pages/Emails";
-import { EmailDetail } from "./pages/EmailDetail";
-import { Domains } from "./pages/Domains";
-import { ApiKeys } from "./pages/ApiKeys";
-import { Webhooks } from "./pages/Webhooks";
-import { WebhookDetail } from "./pages/WebhookDetail";
-import { Setup } from "./pages/Setup";
+import { CommandPalette, NAV, pushRecent } from "./CommandPalette";
+import { BrandMark, BrandTile } from "./components/Brand";
+import { Menu } from "./components/Menu";
+import { Skeleton, ErrorState, OfflineBand } from "./components/Feedback";
+import { Toaster } from "./components/Toast";
+import { overlayOpen } from "./components/Overlay";
+import { replaceRoute } from "./components/query";
+import { healthColor } from "./components/Status";
+import { PageHeader } from "./components/Layout";
+import { Button } from "./components/Button";
 
-type Icon = typeof Key;
-const GROUPS: { label: string; items: { to: string; key: string; label: string; Icon: Icon }[] }[] = [
-  { label: "Overview", items: [{ to: "/", key: "", label: "Dashboard", Icon: SquaresFour }] },
-  { label: "Sending", items: [
-    { to: "/emails", key: "emails", label: "Emails", Icon: EnvelopeSimple },
-    { to: "/domains", key: "domains", label: "Domains", Icon: Globe },
-  ] },
-  { label: "Developers", items: [
-    { to: "/api-keys", key: "api-keys", label: "API keys", Icon: Key },
-    { to: "/webhooks", key: "webhooks", label: "Webhooks", Icon: WebhooksLogo },
-  ] },
-  { label: "Help", items: [{ to: "/setup", key: "setup", label: "Setup", Icon: ListChecks }] },
-];
-const CRUMBS: Record<string, [string, string]> = {
-  "": ["Overview", "Dashboard"], emails: ["Sending", "Emails"], domains: ["Sending", "Domains"],
-  "api-keys": ["Developers", "API keys"], webhooks: ["Developers", "Webhooks"], setup: ["Help", "Setup"],
+import * as LoginM from "./Login";
+import * as OverviewM from "./pages/Overview";
+import * as EmailsM from "./pages/Emails";
+import * as EmailDetailM from "./pages/EmailDetail";
+import * as BroadcastsM from "./pages/Broadcasts";
+import * as BroadcastComposerM from "./pages/BroadcastComposer";
+import * as BroadcastDetailM from "./pages/BroadcastDetail";
+import * as TemplatesM from "./pages/Templates";
+import * as TemplateDetailM from "./pages/TemplateDetail";
+import * as AudienceM from "./pages/Audience";
+import * as ContactDetailM from "./pages/ContactDetail";
+import * as ImportM from "./pages/Import";
+import * as SuppressionsM from "./pages/Suppressions";
+import * as DomainsM from "./pages/Domains";
+import * as DomainDetailM from "./pages/DomainDetail";
+import * as WebhooksM from "./pages/Webhooks";
+import * as WebhookDetailM from "./pages/WebhookDetail";
+import * as ApiKeysM from "./pages/ApiKeys";
+import * as SettingsM from "./pages/Settings";
+import * as SetupM from "./pages/Setup";
+import * as OnboardingM from "./pages/Onboarding";
+
+/* Page modules may export either `default` or a named component; take whichever exists. */
+type AnyPage = ComponentType<any>;
+function pick(mod: object, name: string): AnyPage {
+  const m = mod as Record<string, unknown>;
+  const c = (m.default ?? m[name]) as AnyPage | undefined;
+  return c ?? (() => <PageHeader title={name} sub="This page has not been built yet." />);
+}
+const P = {
+  Login: pick(LoginM, "Login"),
+  Overview: pick(OverviewM, "Overview"),
+  Emails: pick(EmailsM, "Emails"),
+  EmailDetail: pick(EmailDetailM, "EmailDetail"),
+  Broadcasts: pick(BroadcastsM, "Broadcasts"),
+  BroadcastComposer: pick(BroadcastComposerM, "BroadcastComposer"),
+  BroadcastDetail: pick(BroadcastDetailM, "BroadcastDetail"),
+  Templates: pick(TemplatesM, "Templates"),
+  TemplateDetail: pick(TemplateDetailM, "TemplateDetail"),
+  Audience: pick(AudienceM, "Audience"),
+  ContactDetail: pick(ContactDetailM, "ContactDetail"),
+  Import: pick(ImportM, "Import"),
+  Suppressions: pick(SuppressionsM, "Suppressions"),
+  Domains: pick(DomainsM, "Domains"),
+  DomainDetail: pick(DomainDetailM, "DomainDetail"),
+  Webhooks: pick(WebhooksM, "Webhooks"),
+  WebhookDetail: pick(WebhookDetailM, "WebhookDetail"),
+  ApiKeys: pick(ApiKeysM, "ApiKeys"),
+  Settings: pick(SettingsM, "Settings"),
+  Setup: pick(SetupM, "Setup"),
+  Onboarding: pick(OnboardingM, "Onboarding"),
 };
-const COLLAPSE_KEY = "outbox.rail";
+
+const REPO = "https://github.com/0xpratzyy/outbox";
+const RAIL_KEY = "outbox.rail";
+const DAY = 86400e3;
+const MAX_DOMAINS = 5;
 
 export function App() {
   const { token } = useAuth();
   return (
-    <div className="relative min-h-[100dvh]">
-      <div className="atmos" />
-      <div className="relative z-[1]">{token ? <Shell /> : <Login />}</div>
+    <>
+      {token ? <Shell /> : <P.Login />}
+      <Toaster />
+    </>
+  );
+}
+export default App;
+
+/* =====================================================================================
+ * routing
+ * ===================================================================================== */
+
+function useRouteElement(): { el: ReactNode; key: string } {
+  const { segs, query } = useRoute();
+  const [s0 = "", s1, s2, s3] = segs;
+  const base = { segs, query };
+  const page = (C: AnyPage, props: Record<string, unknown> = {}, key = s0) => ({ el: <C key={key} {...base} {...props} />, key });
+
+  switch (s0) {
+    case "":
+      return page(P.Overview);
+    case "emails":
+      return s1
+        ? page(P.EmailDetail, { id: s1 }, `email:${s1}`)
+        : page(P.Emails, { initialStatus: query.get("status") ?? "", initialQ: query.get("q") ?? "" });
+    case "broadcasts":
+      if (s1 === "new") return { el: <NewBroadcast key="new" />, key: "broadcast:new" };
+      if (s1 && s2 === "edit") return page(P.BroadcastComposer, { id: s1 }, `compose:${s1}`);
+      if (s1) return page(P.BroadcastDetail, { id: s1 }, `broadcast:${s1}`);
+      return page(P.Broadcasts);
+    case "templates":
+      return s1 ? page(P.TemplateDetail, { id: s1, edit: s2 === "edit" }, `template:${s1}`) : page(P.Templates);
+    case "contacts":
+      return s1 ? page(P.ContactDetail, { id: s1 }, `contact:${s1}`) : page(P.Audience, { tab: "contacts" }, "audience");
+    case "audience":
+      if (s1 === "import") return page(P.Import, {}, "import");
+      if (s1 === "contacts" && s2) return page(P.ContactDetail, { id: s2 }, `contact:${s2}`);
+      // tabs: contacts | segments | topics | properties; segments/:id is handled by the Audience page
+      return page(P.Audience, { tab: s1 ?? "contacts", id: s2, sub: s3 }, "audience");
+    case "suppressions":
+      return page(P.Suppressions);
+    case "domains":
+      return s1 ? page(P.DomainDetail, { id: s1, name: s1 }, `domain:${s1}`) : page(P.Domains);
+    case "webhooks":
+      return s1 ? page(P.WebhookDetail, { id: s1 }, `webhook:${s1}`) : page(P.Webhooks);
+    case "api-keys":
+      return page(P.ApiKeys);
+    case "settings":
+      return page(P.Settings);
+    case "setup":
+      return page(P.Setup);
+    case "welcome":
+      return page(P.Onboarding);
+    default:
+      return { el: <RouteNotFound />, key: "404" };
+  }
+}
+
+function RouteNotFound() {
+  return (
+    <div className="pad pt-6">
+      <h1 className="t-h1">Page not found</h1>
+      <p className="text-[13px] text-muted mt-1">There is nothing at <span className="mono text-fg-2">{window.location.hash || "#/"}</span>.</p>
+      <div className="mt-4"><Button to="/">Back to Overview</Button></div>
     </div>
   );
 }
 
+/* #/broadcasts/new: create an empty draft, then replace the route with its editor. */
+let draftInFlight: Promise<{ id: string }> | null = null;
+function NewBroadcast() {
+  const [err, setErr] = useState<unknown>(null);
+  const [n, setN] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    draftInFlight ??= broadcastsApi.createDraft("Untitled").finally(() => { window.setTimeout(() => { draftInFlight = null; }, 1500); });
+    draftInFlight
+      .then((r) => {
+        if (!alive) return;
+        if (!r?.id) throw new Error("The API did not return a broadcast id.");
+        replaceRoute(`/broadcasts/${r.id}/edit`);
+      })
+      .catch((e) => { if (alive) setErr(e); });
+    return () => { alive = false; };
+  }, [n]);
+  return (
+    <>
+      <PageHeader title="New broadcast" back={{ to: "/broadcasts", label: "Broadcasts" }} />
+      <div className="pad">
+        {err ? (
+          <ErrorState title="Couldn't create a draft" error={err} onRetry={() => { setErr(null); setN((x) => x + 1); }} />
+        ) : (
+          <div className="grid gap-3 max-w-[560px]" aria-busy="true" aria-label="Creating draft">
+            <Skeleton w="60%" h={14} /><Skeleton w="90%" h={32} /><Skeleton w="75%" h={32} /><Skeleton h={160} />
+          </div>
+        )}
+      </div>
+    </>
+  );
+}
+
+/* =====================================================================================
+ * shell
+ * ===================================================================================== */
+
+function readRail() { try { return localStorage.getItem(RAIL_KEY) === "1"; } catch { return false; } }
+
 function Shell() {
-  const { segs, query } = useRoute();
-  const key = segs[0] ?? "";
-  const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(COLLAPSE_KEY) === "1"; } catch { return false; } });
-  const [menu, setMenu] = useState(false);
-  const hooks = useApi<{ data: Webhook[] }>("/webhooks", 30000);
-  const failed = (hooks.data?.data ?? []).reduce((a, h) => a + (h.failed_24h ?? 0), 0);
+  const { segs } = useRoute();
+  const path = segs.join("/");
+  const active = segs[0] === "contacts" ? "audience" : segs[0] ?? "";
+  // The broadcast composer is a full-screen editor: no sidebar or mobile header behind it.
+  // The welcome flow is full-screen too.
+  const focus = (segs[0] === "broadcasts" && segs[2] === "edit") || segs[0] === "welcome";
+  const route = useRouteElement();
+  const [rail, setRail] = useState(readRail);
+  const [sheet, setSheet] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const pane = useRef<HTMLDivElement>(null);
+  const data = useShellData();
+  useOnboardingRedirect();
 
-  useEffect(() => { window.scrollTo({ top: 0 }); setMenu(false); }, [segs.join("/")]);
-  const toggle = () => setCollapsed((c) => { try { localStorage.setItem(COLLAPSE_KEY, c ? "0" : "1"); } catch { /* ignore */ } return !c; });
+  useEffect(() => {
+    pane.current?.scrollTo({ top: 0 });
+    window.scrollTo({ top: 0 });
+    setSheet(false);
+    pushRecent(segs);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [path]);
 
-  let page;
-  switch (key) {
-    case "": page = <Overview />; break;
-    case "emails": page = segs[1] ? <EmailDetail key={segs[1]} id={segs[1]} /> : <Emails key={query.toString()} initialStatus={query.get("status") ?? ""} initialQ={query.get("q") ?? ""} />; break;
-    case "domains": page = <Domains />; break;
-    case "api-keys": page = <ApiKeys />; break;
-    case "webhooks": page = segs[1] ? <WebhookDetail key={segs[1]} id={segs[1]} /> : <Webhooks />; break;
-    case "setup": page = <Setup />; break;
-    default: page = <Overview />;
-  }
-  const crumb = CRUMBS[key] ?? CRUMBS[""]!;
-  const today = new Date().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  useShortcuts(() => setPalette((p) => !p));
+  const closePalette = useCallback(() => setPalette(false), []);
+  const toggleRail = () => setRail((c) => { try { localStorage.setItem(RAIL_KEY, c ? "0" : "1"); } catch { /* storage unavailable */ } return !c; });
 
   return (
-    <div className="md:grid" style={{ gridTemplateColumns: `${collapsed ? 84 : 300}px minmax(0,1fr)` }}>
-      {/* desktop sidebar */}
-      <aside className="sidebar hidden md:flex flex-col sticky top-0 h-[100dvh] px-4 py-6 overflow-y-auto thin-scroll">
-        <div className={`flex items-center ${collapsed ? "flex-col gap-4" : "justify-between"}`}>
-          <Wordmark sub={!collapsed} tile />
-          <button onClick={toggle} className="grid place-items-center h-8 w-8 rounded-[10px] border border-line-strong text-muted hover:text-fg hover:bg-hover transition-colors" aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}>
-            <CaretLeft size={14} style={{ transform: collapsed ? "rotate(180deg)" : "none", transition: "transform .4s var(--ease)" }} />
-          </button>
-        </div>
-        <div className="h-px bg-line my-6" />
-        {!collapsed && <Welcome today={today} />}
-        <NavGroups key={String(collapsed)} activeKey={key} collapsed={collapsed} failed={failed} />
-        <div className="mt-auto pt-8 flex flex-col gap-3">
-          <button onClick={() => signOut()} className="nav-item !h-10" title="Sign out"><SignOut size={19} weight="light" />{!collapsed && "Sign out"}</button>
-          {!collapsed && <a href="#" className="px-[14px] text-[12px] text-faint hover:text-muted transition-colors">Open source · MIT</a>}
-        </div>
-      </aside>
+    <div className="stage">
+      <div className="frame">
+        {!focus && <aside
+          className="side hidden lg:flex flex-col flex-none h-full overflow-y-auto overflow-x-hidden thin-scroll p-3"
+          style={{ width: rail ? "var(--side-w-collapsed)" : "var(--side-w)", transition: "width var(--t-base) var(--ease)" }}
+          aria-label="Sidebar"
+        >
+          <div className={`flex items-center mb-3 ${rail ? "flex-col gap-2" : "justify-between h-[36px]"}`}>
+            <a href={href("/")} className="min-w-0 px-[2px]" aria-label="Outbox overview">{rail ? <BrandTile /> : <BrandMark />}</a>
+            <button type="button" onClick={toggleRail} className="icon-btn" aria-label={rail ? "Expand sidebar" : "Collapse sidebar"} title={rail ? "Expand sidebar" : "Collapse sidebar"}>
+              <CaretDoubleLeft size={14} style={{ transform: rail ? "rotate(180deg)" : "none", transition: "transform var(--t-base) var(--ease)" }} />
+            </button>
+          </div>
+          <SidebarBody rail={rail} active={active} data={data} onSearch={() => setPalette(true)} />
+        </aside>}
 
-      <div className="min-w-0 flex flex-col min-h-[100dvh]">
-        {/* mobile bar */}
-        <header className="md:hidden sticky top-0 z-30 flex items-center justify-between px-4 h-14 border-b border-line backdrop-blur-xl" style={{ background: "rgba(10,10,12,0.8)" }}>
-          <Wordmark tile />
-          <button onClick={() => setMenu(true)} className="grid place-items-center h-9 w-9 rounded-[12px] border border-line-strong" aria-label="Open menu"><List size={18} /></button>
-        </header>
-
-        <div className="page-panel flex-1 min-w-0 flex flex-col md:mt-3 md:mr-3 md:rounded-t-[28px] md:border md:border-b-0 md:border-line" style={{ background: "rgba(10,10,12,0.55)" }}>
-          <TopBar crumb={crumb} detail={segs[1]} />
-          <Ticker hooks={hooks.data?.data} />
-          <main className="min-w-0 px-4 py-8 md:px-10 md:py-10 flex-1">
-            <div className="mx-auto w-full max-w-[1200px]">
-              {page}
-              <footer className="md:hidden mt-16 pb-4 text-[12px] text-faint"><a href="#">Open source · MIT</a></footer>
+        <div ref={pane} className="pane flex-1 min-w-0 flex flex-col">
+          {!focus && <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-[var(--gut)] h-[52px] border-b border-line bg-side">
+            <a href={href("/")} aria-label="Outbox overview"><BrandMark /></a>
+            <div className="flex items-center gap-1">
+              <button type="button" onClick={() => setPalette(true)} className="btn btn-ghost btn-icon" aria-label="Search"><MagnifyingGlass size={17} /></button>
+              <button type="button" onClick={() => setSheet(true)} className="btn btn-ghost btn-icon" aria-label="Open menu"><ListIcon size={17} /></button>
             </div>
+          </header>}
+          <OfflineBand />
+          <main className="content min-w-0 flex-1 pb-16" key={route.key}>
+            {route.el}
           </main>
         </div>
       </div>
 
-      {menu && (
-        <div className="md:hidden fixed inset-0 z-50" role="dialog" aria-modal="true" aria-label="Menu">
-          <div className="absolute inset-0 fade-in" style={{ background: "rgba(0,0,0,0.55)" }} onClick={() => setMenu(false)} />
-          <div className="sheet absolute left-0 top-0 bottom-0 w-[88%] max-w-[340px] px-4 py-5 overflow-y-auto border-r border-line-strong" style={{ background: "#0e0e11" }}>
-            <div className="flex items-center justify-between">
-              <Wordmark sub tile />
-              <button onClick={() => setMenu(false)} className="grid place-items-center h-8 w-8 rounded-[10px] border border-line-strong" aria-label="Close menu"><X size={14} /></button>
+      {sheet && (
+        <div className="lg:hidden fixed inset-0 z-[65]" role="dialog" aria-modal="true" aria-label="Menu">
+          <div className="absolute inset-0 fade-in" style={{ background: "var(--overlay)" }} onClick={() => setSheet(false)} />
+          <div className="sheet absolute left-0 top-0 bottom-0 w-[88%] max-w-[320px] p-3 overflow-y-auto flex flex-col border-r border-line bg-side">
+            <div className="flex items-center justify-between h-[36px] mb-3">
+              <BrandMark />
+              <button type="button" onClick={() => setSheet(false)} className="icon-btn" aria-label="Close menu"><X size={15} /></button>
             </div>
-            <div className="h-px bg-line my-5" />
-            <Welcome today={today} />
-            <NavGroups activeKey={key} failed={failed} />
-            <div className="pt-6 flex flex-col gap-3">
-              <button onClick={() => signOut()} className="nav-item !h-10"><SignOut size={19} weight="light" />Sign out</button>
-              <a href="#" className="px-[14px] text-[12px] text-faint">Open source · MIT</a>
-            </div>
+            <SidebarBody rail={false} active={active} data={data} onSearch={() => { setSheet(false); setPalette(true); }} />
           </div>
         </div>
       )}
+      {palette && <CommandPalette onClose={closePalette} />}
     </div>
   );
 }
 
-function Welcome({ today }: { today: string }) {
-  return (
-    <div className="px-[6px] mb-2 reveal">
-      <div className="display text-[32px]">Welcome back<br />to Outbox</div>
-      <div className="text-muted text-[13px] mt-3">Signed in · <span className="mono text-[12px]">{today}</span></div>
-    </div>
-  );
+/* First load after sign-in: send a not-yet-onboarded install to the welcome flow, once per page load. */
+let onboardingChecked = false;
+function useOnboardingRedirect() {
+  useEffect(() => {
+    if (onboardingChecked) return;
+    onboardingChecked = true;
+    settingsApi.get().then((s) => {
+      if (s.onboarded_at == null && !window.location.hash.startsWith("#/welcome")) replaceRoute("/welcome");
+    }).catch(() => { /* settings unreachable: stay where we are */ });
+  }, []);
 }
 
-function NavGroups({ activeKey, collapsed, failed }: { activeKey: string; collapsed?: boolean; failed: number }) {
-  let n = 0;
+/* ---------- keyboard: ⌘K, and g-e / g-b / g-c / n-b sequences ---------- */
+
+const SEQ: Record<string, string> = {
+  "g o": "/", "g e": "/emails", "g b": "/broadcasts", "g c": "/audience", "g t": "/templates", "g d": "/domains",
+  "g w": "/webhooks", "g k": "/api-keys", "g s": "/settings", "n b": "/broadcasts/new",
+};
+
+function useShortcuts(togglePalette: () => void) {
+  const cb = useRef(togglePalette);
+  cb.current = togglePalette;
+  useEffect(() => {
+    let prefix: string | null = null;
+    let timer: number | undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); cb.current(); return; }
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (overlayOpen() || document.querySelector("[aria-label='Command palette']")) return;
+      const k = e.key.toLowerCase();
+      if (prefix) {
+        const to = SEQ[`${prefix} ${k}`];
+        prefix = null;
+        window.clearTimeout(timer);
+        if (to) { e.preventDefault(); navigate(to); }
+        return;
+      }
+      if (k === "g" || k === "n") {
+        prefix = k;
+        window.clearTimeout(timer);
+        timer = window.setTimeout(() => { prefix = null; }, 1000);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => { window.removeEventListener("keydown", onKey); window.clearTimeout(timer); };
+  }, []);
+}
+
+/* ---------- sidebar data ---------- */
+
+function useShellData() {
+  const domains = useApi<List<Domain>>("/domains", 60000);
+  const hooks = useApi<{ data: Webhook[] }>("/webhooks", 60000);
+  const day = useApi<Stats>("/stats?days=1", 60000);
+  const live = useApi<List<BroadcastListItem>>("/broadcasts?state=running,paused", 30000);
+  const setup = useApi<SetupStatus>("/stats/setup", 120000);
+
+  const webhookFails = (hooks.data?.data ?? []).reduce((a, h) => a + (h.failed_24h ?? 0), 0);
+  const t = day.data?.totals ?? {};
+  const emailFails = (t.bounced ?? 0) + (t.failed ?? 0) + (t.complained ?? 0);
+  const liveRows = live.data?.data ?? [];
+  const running = liveRows.filter((b) => b.outbox?.state === "running").length;
+  const paused = liveRows.filter((b) => b.outbox?.state === "paused").length;
+  const required = (setup.data?.checks ?? []).filter((c) => !c.optional);
+  const setupDone = required.filter((c) => c.ok).length;
+  return { domains, webhookFails, emailFails, running, paused, setupDone, setupTotal: required.length };
+}
+type ShellData = ReturnType<typeof useShellData>;
+
+/* ---------- sidebar ---------- */
+
+const GROUPS: { label: string | null; keys: string[] }[] = [
+  { label: null, keys: [""] },
+  { label: "Send", keys: ["emails", "broadcasts", "templates"] },
+  { label: "Audience", keys: ["audience", "suppressions"] },
+  { label: "Infrastructure", keys: ["domains", "webhooks", "api-keys", "settings"] },
+];
+
+function SidebarBody({ rail, active, data, onSearch }: { rail: boolean; active: string; data: ShellData; onSearch: () => void }) {
+  const meta = (key: string): ReactNode => {
+    if (key === "emails" && data.emailFails > 0) return <span className="nav-count-danger" title={`${data.emailFails} bounced, failed or complained in 24h`}>{data.emailFails}</span>;
+    if (key === "webhooks" && data.webhookFails > 0) return <span className="nav-count-danger" title={`${data.webhookFails} failed deliveries in 24h`}>{data.webhookFails}</span>;
+    if (key === "broadcasts" && (data.running || data.paused)) {
+      const warn = data.paused > 0 && !data.running;
+      return (
+        <span className="nav-meta" title={`${data.running} sending, ${data.paused} paused`}>
+          <span className={`inline-block w-[6px] h-[6px] rounded-full ${warn ? "" : "breathe"}`} style={{ background: warn ? "var(--warn)" : "var(--accent)" }} />
+          {data.running + data.paused}
+        </span>
+      );
+    }
+    return null;
+  };
+  const railDot = (key: string): string | null => {
+    if ((key === "emails" && data.emailFails) || (key === "webhooks" && data.webhookFails)) return "var(--danger)";
+    if (key === "broadcasts" && data.running) return "var(--accent)";
+    if (key === "broadcasts" && data.paused) return "var(--warn)";
+    return null;
+  };
+
   return (
-    <nav aria-label="Primary">
-      {GROUPS.map((g) => (
-        <div key={g.label}>
-          {collapsed ? <div className="h-px bg-line my-3" /> : <div className="nav-label">{g.label}</div>}
-          <div className="flex flex-col gap-[2px]">
-            {g.items.map(({ to, key, label, Icon }) => (
-              <a key={key} href={href(to)} className={`nav-item reveal ${collapsed ? "!px-0 justify-center" : ""}`} style={{ ["--i" as string]: n++ }} aria-current={key === activeKey ? "page" : undefined} title={label}>
-                <Icon size={20} weight="light" />
-                {!collapsed && <span className="flex-1">{label}</span>}
-                {!collapsed && key === "webhooks" && (
-                  <span className="flex items-center gap-1 mr-2">
-                    {failed > 0 && <span className="mono text-[11px] px-[7px] h-[20px] inline-flex items-center rounded-full" style={{ background: "var(--danger-soft)", color: "var(--danger)" }}>{failed}</span>}
-                    <span className="text-[10px] uppercase tracking-wider px-[7px] h-[20px] inline-flex items-center rounded-full border border-line-strong text-muted">Beta</span>
-                  </span>
-                )}
-              </a>
-            ))}
+    <div className="flex-1 flex flex-col min-h-0">
+      <button type="button" onClick={onSearch} className={rail ? "nav-item" : "search-field"} data-rail={rail || undefined} aria-label="Search" aria-keyshortcuts="Meta+K Control+K" title="Search (⌘K)">
+        <MagnifyingGlass size={15} className="flex-none" />
+        {!rail && <><span className="flex-1">Search…</span><kbd className="kbd">⌘</kbd><kbd className="kbd">K</kbd></>}
+      </button>
+
+      <nav aria-label="Primary" className="mt-2 flex flex-col gap-[1px]">
+        {GROUPS.map((g, gi) => (
+          <div key={gi} className="flex flex-col gap-[1px]">
+            {g.label && (rail ? <div className="h-px bg-line my-2 mx-2" /> : <div className="side-label">{g.label}</div>)}
+            {g.keys.map((k) => {
+              const it = NAV.find((n) => n.key === k)!;
+              const dot = rail ? railDot(k) : null;
+              return (
+                <a key={k} href={href(it.to)} className="nav-item" data-rail={rail || undefined} aria-current={active === k ? "page" : undefined} title={rail ? it.label : undefined}>
+                  <it.Icon size={16} weight="regular" />
+                  {!rail && <span className="flex-1 truncate">{it.label}</span>}
+                  {!rail && meta(k)}
+                  {dot && <span className="rail-dot" style={{ background: dot }} />}
+                </a>
+              );
+            })}
           </div>
-        </div>
-      ))}
-    </nav>
+        ))}
+      </nav>
+
+      <DomainList rail={rail} domains={data.domains} />
+
+      <div className="mt-auto pt-6 flex flex-col gap-[1px]">
+        {data.setupTotal > 0 && data.setupDone < data.setupTotal && (
+          <a href={href("/setup")} className="nav-item" data-rail={rail || undefined} aria-current={active === "setup" ? "page" : undefined} title={rail ? `Setup ${data.setupDone}/${data.setupTotal}` : undefined}>
+            <ListChecks size={16} />
+            {!rail && <><span className="flex-1">Setup</span><span className="nav-meta">{data.setupDone}/{data.setupTotal}</span></>}
+            {rail && <span className="rail-dot" style={{ background: "var(--warn)" }} />}
+          </a>
+        )}
+        {(data.setupTotal === 0 || data.setupDone >= data.setupTotal) && active === "setup" && (
+          <a href={href("/setup")} className="nav-item" data-rail={rail || undefined} aria-current="page" title={rail ? "Setup" : undefined}><ListChecks size={16} />{!rail && "Setup"}</a>
+        )}
+        <a href={`${REPO}#readme`} target="_blank" rel="noreferrer" className="nav-item" data-rail={rail || undefined} title={rail ? "Docs" : undefined}>
+          <BookOpen size={16} />
+          {!rail && <><span className="flex-1">Docs</span><ArrowSquareOut size={12} className="text-faint" /></>}
+        </a>
+        <button type="button" onClick={() => signOut()} className="nav-item" data-rail={rail || undefined} title={rail ? "Sign out" : undefined}>
+          <SignOut size={16} />{!rail && "Sign out"}
+        </button>
+        {!rail && (
+          <a href={REPO} target="_blank" rel="noreferrer" className="px-[10px] pt-2 text-[11px] text-faint hover:text-muted transition-colors truncate">
+            github.com/0xpratzyy/outbox · MIT
+          </a>
+        )}
+      </div>
+    </div>
   );
 }
 
-function TopBar({ crumb, detail }: { crumb: [string, string]; detail?: string }) {
-  const [q, setQ] = useState("");
-  const submit = (e: React.FormEvent) => { e.preventDefault(); navigate(`/emails?q=${encodeURIComponent(q.trim())}`); };
-  return (
-    <div className="flex items-center justify-between gap-4 px-4 md:px-10 h-16 border-b border-line">
-      <div className="flex items-center gap-3 text-[13px] min-w-0">
-        <a href={href("/")} aria-label="Home" className="text-muted hover:text-fg transition-colors"><House size={17} weight="light" /></a>
-        <span className="text-faint">/</span>
-        <span className="text-muted hidden sm:inline">{crumb[0]}</span>
-        <span className="text-faint hidden sm:inline">/</span>
-        <span className={`truncate ${detail ? "text-muted" : "text-fg"}`}>{crumb[1]}</span>
-        {detail && <><span className="text-faint">/</span><span className="mono text-[12px] text-fg truncate max-w-[140px]">{detail}</span></>}
+/* ---------- domain health list ---------- */
+
+function domainDot(d: Domain): { color: string; tip: string; ring?: boolean } {
+  if (d.outbox?.health) {
+    const h = d.outbox.health;
+    // "insufficient" (sending, too little to grade) is a hollow ring so it never reads like "quiet" (filled ghost square).
+    return { color: h === "insufficient" ? "var(--muted)" : healthColor(h), ring: h === "insufficient", tip: h === "quiet" ? "no sends in 7 days" : h === "insufficient" ? "not enough volume to grade" : h };
+  }
+  // Legacy shape (no health yet): grey when quiet, neutral when it has sent recently. Never the accent for unknown health.
+  const at = parseTime(d.last_sent_at);
+  return at && Date.now() - at.getTime() < 7 * DAY ? { color: "var(--muted)", tip: "sending, health not graded yet" } : { color: "var(--ghost)", tip: "no sends in 7 days" };
+}
+
+const dotStyle = (s: { color: string; ring?: boolean }) =>
+  s.ring ? { background: "transparent", boxShadow: `inset 0 0 0 1.5px ${s.color}`, borderRadius: 999 } : { background: s.color };
+
+function DomainList({ rail, domains }: { rail: boolean; domains: ReturnType<typeof useApi<List<Domain>>> }) {
+  const rows = domains.data?.data ?? [];
+  const tip = (d: Domain) => `${d.name} · ${domainDot(d).tip} · last sent ${rel(d.outbox?.last_sent_at ?? d.last_sent_at)}`;
+
+  let content: ReactNode;
+  if (domains.loading) {
+    content = <div className="flex flex-col gap-3 px-[10px] pt-2" aria-busy="true" aria-label="Loading domains">{[0, 1].map((i) => <Skeleton key={i} h={10} w={`${70 - i * 18}%`} i={i} />)}</div>;
+  } else if (domains.error && !domains.data) {
+    content = rail ? null : <p className="px-[10px] text-[12px] text-faint">Couldn't load domains.</p>;
+  } else if (rows.length === 0) {
+    content = rail ? null : (
+      <div className="px-[10px] text-[12px] text-muted leading-[1.5]">
+        No sending domains yet.
+        <a href={href("/setup")} className="link block mt-[2px]">Send a first email →</a>
       </div>
-      <form onSubmit={submit} className="relative w-[150px] sm:w-[260px] flex-none" role="search">
-        <MagnifyingGlass size={15} className="absolute left-4 top-[12px] text-faint" />
-        <input className="input !rounded-full !pl-10" placeholder="Search emails" aria-label="Search emails" value={q} onChange={(e) => setQ(e.target.value)} />
-      </form>
-    </div>
+    );
+  } else if (rail) {
+    content = (
+      <div className="flex flex-col items-center gap-[10px] pt-1">
+        {rows.slice(0, MAX_DOMAINS).map((d) => (
+          <a key={d.name} href={href(`/domains/${encodeURIComponent(d.name)}`)} title={tip(d)} aria-label={tip(d)} className="dom-dot" style={dotStyle(domainDot(d))} />
+        ))}
+      </div>
+    );
+  } else {
+    content = (
+      <ul className="flex flex-col gap-[1px]">
+        {rows.slice(0, MAX_DOMAINS).map((d) => (
+          <li key={d.name} className="dom-row">
+            <a href={href(`/domains/${encodeURIComponent(d.name)}`)} className="flex items-center gap-[10px] flex-1 min-w-0 h-full text-[13px] text-fg-2 hover:text-fg transition-colors" title={tip(d)}>
+              <span className="w-4 flex-none grid place-items-center"><span className="dom-dot" style={dotStyle(domainDot(d))} /></span>
+              <span className="truncate">{d.name}</span>
+              {d.outbox?.warmup_day != null && <span className="mono text-[11px] text-muted ml-auto" title={`Warmup day ${d.outbox.warmup_day}`}>D{d.outbox.warmup_day}</span>}
+            </a>
+            <span className="dom-menu">
+              <Menu
+                label={`${d.name} actions`} align="right" width={180}
+                triggerClass="icon-btn !w-[24px] !h-[24px]"
+                trigger={<DotsThreeVertical size={14} weight="bold" />}
+                items={[
+                  { label: "View domain", icon: <Globe size={13} />, onSelect: () => navigate(`/domains/${encodeURIComponent(d.name)}`) },
+                  { label: "Search emails", icon: <MagnifyingGlass size={13} />, onSelect: () => navigate(`/emails?domain=${encodeURIComponent(d.name)}`) },
+                  { label: "Copy", icon: <Copy size={13} />, onSelect: () => { navigator.clipboard?.writeText(d.name).catch(() => {}); } },
+                ]}
+              />
+            </span>
+          </li>
+        ))}
+        {rows.length > MAX_DOMAINS && (
+          <li><a href={href("/domains")} className="block px-[10px] py-[6px] text-[12px] text-muted hover:text-fg transition-colors">View all <span className="mono">{rows.length}</span></a></li>
+        )}
+      </ul>
+    );
+  }
+
+  if (rail && !content) return null;
+  return (
+    <section aria-label="Domains" className="mt-1">
+      {rail ? <div className="h-px bg-line my-3 mx-2" /> : <div className="side-label">Domains</div>}
+      {content}
+    </section>
   );
 }

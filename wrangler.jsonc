@@ -13,14 +13,20 @@
     {
       "binding": "DB",
       "database_name": "outbox",
-      // Run `npx wrangler d1 create outbox` and paste the id here.
+      // Placeholder. The Deploy to Cloudflare button replaces it; for CLI deploys `npm run setup`
+      // (or `npx wrangler d1 create outbox`) writes the real id here.
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "migrations"
     }
   ],
 
   "queues": {
-    "producers": [{ "binding": "WEBHOOK_QUEUE", "queue": "outbox-webhooks" }],
+    "producers": [
+      { "binding": "WEBHOOK_QUEUE", "queue": "outbox-webhooks" },
+      // Not used for sending. Declaring it lets wrangler (and the Deploy button) create outbox-events,
+      // because a queue that only has a consumer is never created automatically.
+      { "binding": "EVENTS_QUEUE", "queue": "outbox-events" }
+    ],
     "consumers": [
       // Subscribe this queue to "Email Sending" events for each sending domain (dashboard > Queues > Subscriptions).
       { "queue": "outbox-events", "max_batch_size": 50, "max_retries": 5, "dead_letter_queue": "outbox-events-dlq" },
@@ -29,7 +35,7 @@
     ]
   },
 
-  // Sends scheduled emails that are due.
+  // Every minute: scheduled emails, broadcast launches and batches, imports, health; daily work is gated inside.
   "triggers": { "crons": ["* * * * *"] },
 
   // Dashboard (built by Vite). API paths are handled by the Worker first.
@@ -37,14 +43,42 @@
     "directory": "./dashboard/dist",
     "binding": "ASSETS",
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/emails*", "/api-keys*", "/webhooks*", "/domains*", "/stats*", "/t/*", "/health"]
+    "run_worker_first": [
+      "/emails*",
+      "/audiences*",
+      "/broadcasts*",
+      "/templates*",
+      "/assets*",
+      "/suppressions*",
+      "/api-keys*",
+      "/webhooks*",
+      "/domains*",
+      "/stats*",
+      "/contacts*",
+      "/segments*",
+      "/topics*",
+      "/contact-properties*",
+      "/settings*",
+      "/logs*",
+      "/usage",
+      "/t/*",
+      "/u/*",
+      "/a/*",
+      "/health"
+    ]
   },
 
   "vars": {
-    // Public URL of this deployment, used for open/click tracking links in scheduled sends.
+    // Public URL of this deployment (tracking and unsubscribe links). Leave empty to learn it from your first visit.
     "PUBLIC_URL": "",
     "TRACK_OPENS": "false",
-    "TRACK_CLICKS": "false"
+    "TRACK_CLICKS": "false",
+    // Pause alerts (and later the daily digest) are emailed here. The dashboard Settings page value overrides it.
+    "ADMIN_EMAIL": "",
+    // Optional second List-Unsubscribe value (an address). Leave empty unless that mailbox is actually processed.
+    "UNSUBSCRIBE_MAILTO": "",
+    // "true": a Suspended health level also blocks transactional mail, not only broadcasts.
+    "HARD_SUSPEND": "false"
   }
-  // Secret: ADMIN_TOKEN (wrangler secret put ADMIN_TOKEN)
+  // Secret: ADMIN_TOKEN. The Deploy button asks for it; on the CLI use `wrangler secret put ADMIN_TOKEN`.
 }

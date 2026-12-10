@@ -1,60 +1,74 @@
-import { useMemo, useState, type ReactNode } from "react";
-import { CaretUpDown } from "@phosphor-icons/react";
+import type { ReactNode } from "react";
 import type { Email } from "./api";
-import { parseTime, recipients } from "./format";
-import { navigate } from "./router";
-import { RowsSkeleton, StatusBadge, Time, stagger } from "./ui";
+import { abs, parseTime, rel } from "./format";
+import { DataTable, type Col, type DataTableProps } from "./Table";
+import { StatusBadge, statusDef, TONE_COLOR } from "./ui";
 
-const COLS = "grid-cols-[44px_minmax(0,1.2fr)_minmax(0,1.6fr)_90px_136px]";
-type Key = "recipient" | "time" | "status";
+/* Emails table (DESIGN_SPEC §5.2). Recipient in sans 13/500, subject muted, StatusBadge,
+   opened (mono, hidden below xl) and sent (relative mono, absolute in the tooltip).
+   Below lg the subject folds under the recipient; below md the status glyph folds in too. */
 
-export function Avatar({ name }: { name: string }) {
-  return <span className="tile h-9 w-9 text-[13px] font-medium uppercase text-fg">{(name.match(/[a-z0-9]/i)?.[0] ?? "?")}</span>;
+const asTime = (v?: string | null) => parseTime(v)?.getTime() ?? 0;
+
+/** Tiny status glyph for folded rows (no label). */
+function StatusGlyph({ status }: { status: string }) {
+  const def = statusDef(status);
+  const I = def.icon;
+  return <I size={12} weight="bold" style={{ color: TONE_COLOR[def.tone] }} aria-label={def.label} />;
 }
 
-export function EmailsTable({ rows, loading, empty, offset = 0, dim }: { rows?: Email[]; loading?: boolean; empty?: ReactNode; offset?: number; dim?: boolean }) {
-  const [sort, setSort] = useState<{ k: Key; dir: 1 | -1 } | null>(null);
-  const list = useMemo(() => {
-    const r = [...(rows ?? [])];
-    if (!sort) return r;
-    const val = (e: Email) => sort.k === "recipient" ? (e.to[0] ?? "") : sort.k === "status" ? e.status : (parseTime(e.created_at)?.getTime() ?? 0);
-    return r.sort((a, b) => (val(a) < val(b) ? -1 : val(a) > val(b) ? 1 : 0) * sort.dir);
-  }, [rows, sort]);
-  const th = (k: Key, label: string, right?: boolean) => (
-    <button type="button" className={right ? "justify-self-end" : "justify-self-start"} onClick={() => setSort((s) => (s?.k === k ? { k, dir: (s.dir * -1) as 1 | -1 } : { k, dir: 1 }))}>
-      {label}<CaretUpDown size={11} />
-    </button>
-  );
-
-  return (
-    <div className="panel">
-      <div className="scroll-x thin-scroll">
-        <div className="min-w-[760px]">
-          <div className={`th ${COLS} gap-x-5`}>
-            <span>#</span>{th("recipient", "Recipient")}<span>Subject</span>{th("time", "Time", true)}{th("status", "Status")}
+export const EMAIL_COLS: Col<Email>[] = [
+  {
+    id: "recipient", head: "Recipient", w: "minmax(0,1.3fr)", sortLabel: "Recipient", sort: (e) => (e.to[0] ?? "").toLowerCase(),
+    cell: (e) => {
+      const more = Math.max(0, (e.to?.length ?? 0) - 1);
+      return (
+        <div className="min-w-0 py-[6px]">
+          <div className="flex items-center gap-2 min-w-0">
+            <span className="md:hidden flex-none inline-flex"><StatusGlyph status={e.status} /></span>
+            <span className="dt-primary truncate">{e.to?.[0] ?? "—"}</span>
+            {more > 0 && <span className="mono text-[12px] text-faint flex-none">+{more}</span>}
           </div>
-          {loading && !rows ? <div className="px-6"><RowsSkeleton rows={5} cols={[1, 3, 4, 1, 2]} /></div> : list.length === 0 ? <div className="px-8">{empty}</div> : (
-            <ul style={{ opacity: dim ? 0.55 : 1, transition: "opacity .25s var(--ease)" }}>
-              {list.map((e, i) => {
-                const r = recipients(e.to);
-                return (
-                  <li key={e.id} tabIndex={0} role="link" onClick={() => navigate(`/emails/${e.id}`)} onKeyDown={(ev) => ev.key === "Enter" && navigate(`/emails/${e.id}`)}
-                    className={`tr trow trow-link ${COLS} gap-x-5 h-16 reveal`} style={stagger(Math.min(i, 12))}>
-                    <span className="mono text-[12px] text-faint">#{offset + i + 1}</span>
-                    <span className="flex items-center gap-3 min-w-0">
-                      <Avatar name={r.first} />
-                      <span className="mono text-[13px] truncate">{r.first}{r.more > 0 && <span className="text-faint"> +{r.more}</span>}</span>
-                    </span>
-                    <span className="truncate text-muted">{e.subject || <span className="text-faint">(no subject)</span>}</span>
-                    <Time value={e.created_at} className="text-[12px] text-muted text-right" />
-                    <span><StatusBadge status={e.status} /></span>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
+          <div className="lg:hidden dt-sub truncate mt-[2px]">{e.subject || <span className="text-faint">(no subject)</span>}</div>
         </div>
-      </div>
-    </div>
+      );
+    },
+  },
+  {
+    id: "subject", head: "Subject", w: "minmax(0,2fr)", hideBelow: "lg",
+    cell: (e) => <span className="block truncate text-[13px] text-muted">{e.subject || <span className="text-faint">(no subject)</span>}</span>,
+  },
+  { id: "status", head: "Status", w: "128px", hideBelow: "md", sortLabel: "Status", sort: (e) => e.status, cell: (e) => <StatusBadge status={e.status} /> },
+  {
+    id: "opened", head: "Opened", w: "72px", hideBelow: "xl", right: true, sortLabel: "Opened", sort: (e) => asTime(e.opened_at),
+    cell: (e) => e.opened_at
+      ? <time className="mono text-[12px] text-fg-2" title={abs(e.opened_at)}>{rel(e.opened_at).replace(" ago", "")}</time>
+      : <span className="mono text-[12px] text-faint">—</span>,
+  },
+  {
+    id: "sent", head: "Sent", w: "88px", right: true, sortLabel: "Sent", sort: (e) => asTime(e.sent_at ?? e.created_at), skeleton: 44,
+    cell: (e) => {
+      const v = e.status === "scheduled" ? e.scheduled_at ?? e.created_at : e.sent_at ?? e.created_at;
+      return <time className="mono text-[12px] text-muted whitespace-nowrap" title={abs(v)} dateTime={v ?? undefined}>{rel(v)}</time>;
+    },
+  },
+];
+
+export interface EmailsTableProps extends Omit<DataTableProps<Email>, "rowKey" | "cols" | "columns"> {
+  /** legacy: rendered as a filter row (prefer a <Toolbar/> above the table) */
+  filter?: ReactNode;
+  cols?: Col<Email>[];
+}
+
+export function EmailsTable({ cols = EMAIL_COLS, noun = "email", ...rest }: EmailsTableProps) {
+  return (
+    <DataTable<Email>
+      rowKey={(e) => e.id}
+      cols={cols}
+      noun={noun}
+      rowHref={(e) => `/emails/${e.id}`}
+      rowLabel={(e) => `Open email to ${e.to?.[0] ?? ""}: ${e.subject ?? ""}`}
+      {...rest}
+    />
   );
 }

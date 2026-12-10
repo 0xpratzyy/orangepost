@@ -1,7 +1,8 @@
 import type { Env } from "../env";
 import { now, json } from "./util";
 
-export type EventType =
+/** Email events (recorded per email in `email_events`). */
+export type EmailEventType =
   | "email.scheduled"
   | "email.sent"
   | "email.delivered"
@@ -14,15 +15,51 @@ export type EventType =
   | "email.clicked"
   | "email.canceled";
 
-export const EVENT_TYPES: EventType[] = [
+/** Every webhook event type Outbox can emit (Resend's list + `[ext]` broadcast events). */
+export type EventType =
+  | EmailEventType
+  | "contact.created"
+  | "contact.updated"
+  | "contact.deleted"
+  | "contact.topics.updated"
+  | "suppression.added"
+  | "suppression.removed"
+  | "topic.created"
+  | "topic.updated"
+  | "topic.deleted"
+  | "domain.created"
+  | "domain.updated"
+  | "domain.deleted"
+  | "broadcast.started"
+  | "broadcast.paused"
+  | "broadcast.resumed"
+  | "broadcast.completed"
+  | "broadcast.canceled"
+  | "broadcast.aborted"
+  | "broadcast.batch_completed";
+
+export const EMAIL_EVENT_TYPES: EmailEventType[] = [
   "email.scheduled", "email.sent", "email.delivered", "email.delivery_delayed", "email.bounced",
   "email.complained", "email.failed", "email.suppressed", "email.opened", "email.clicked", "email.canceled",
+];
+
+/** Valid webhook subscriptions (routes/webhooks.ts validates against this). */
+export const EVENT_TYPES: EventType[] = [
+  ...EMAIL_EVENT_TYPES,
+  "contact.created", "contact.updated", "contact.deleted", "contact.topics.updated",
+  "suppression.added", "suppression.removed",
+  "topic.created", "topic.updated", "topic.deleted",
+  "domain.created", "domain.updated", "domain.deleted",
+  "broadcast.started", "broadcast.paused", "broadcast.resumed", "broadcast.completed",
+  "broadcast.canceled", "broadcast.aborted", "broadcast.batch_completed",
 ];
 
 export interface EmailRow {
   id: string;
   message_id: string | null;
   api_key_id: string | null;
+  idempotency_key?: string | null;
+  idempotency_hash?: string | null;
   from_addr: string;
   to_addrs: string;
   cc: string | null;
@@ -42,10 +79,13 @@ export interface EmailRow {
   scheduled_at: string | null;
   sent_at: string | null;
   created_at: string;
+  broadcast_id?: string | null;
+  template_id?: string | null;
+  topic_id?: string | null;
 }
 
 /** Events that change an email's delivery status (opens/clicks don't). */
-const STATUS_FOR: Partial<Record<EventType, string>> = {
+const STATUS_FOR: Partial<Record<EmailEventType, string>> = {
   "email.scheduled": "scheduled",
   "email.sent": "sent",
   "email.delivered": "delivered",
@@ -58,13 +98,20 @@ const STATUS_FOR: Partial<Record<EventType, string>> = {
 };
 
 /**
+ * Statuses a later event must not overwrite: a late `delivered` (or a `delivery_delayed`) never hides a bounce
+ * or complaint that already arrived. Queue order is not guaranteed.
+ */
+const STICKY = new Set(["bounced", "complained", "suppressed", "canceled"]);
+
+/**
  * Record an event for an email, update its status, and fan out to webhooks.
  * Idempotent on `eventId` so queue replays don't duplicate events or webhooks.
+ * A machine open (`data.open.machine`) is stored and sent to webhooks but does not set `opened_at`.
  */
 export async function recordEvent(
   env: Env,
   email: EmailRow,
-  type: EventType,
+  type: EmailEventType,
   opts: { eventId?: string; recipient?: string; data?: Record<string, unknown>; at?: string } = {},
 ): Promise<boolean> {
   const at = opts.at ?? now();
@@ -79,25 +126,41 @@ export async function recordEvent(
   const status = STATUS_FOR[type];
   const shortType = type.replace("email.", "");
   if (status) {
-    await env.DB.prepare("UPDATE emails SET status = ?, last_event = ? WHERE id = ?").bind(status, shortType, email.id).run();
+    const sticky = [...STICKY].filter((s) => s !== status);
+    await env.DB.prepare(
+      `UPDATE emails SET status = ?, last_event = ? WHERE id = ? AND status NOT IN (${sticky.map(() => "?").join(",")})`,
+    )
+      .bind(status, shortType, email.id, ...sticky)
+      .run();
   } else if (type === "email.opened") {
-    await env.DB.prepare("UPDATE emails SET last_event = 'opened', opened_at = COALESCE(opened_at, ?) WHERE id = ?").bind(at, email.id).run();
+    const machine = Boolean((opts.data?.open as { machine?: boolean } | undefined)?.machine);
+    if (!machine)
+      await env.DB.prepare("UPDATE emails SET last_event = 'opened', opened_at = COALESCE(opened_at, ?) WHERE id = ?").bind(at, email.id).run();
   } else if (type === "email.clicked") {
     await env.DB.prepare("UPDATE emails SET last_event = 'clicked', clicked_at = COALESCE(clicked_at, ?) WHERE id = ?").bind(at, email.id).run();
   }
 
-  await fanOut(env, type, webhookPayload(email, type, at, opts.data ?? {}));
+  // A webhook queue problem must not fail the caller after the event is stored: the events consumer would retry,
+  // see a duplicate eventId and skip its counters/suppressions; deliver() would mark a sent email failed.
+  try {
+    await fanOut(env, type, webhookPayload(email, type, at, opts.data ?? {}));
+  } catch (e) {
+    console.error("webhook fan-out failed", type, email.id, e);
+  }
   return true;
 }
 
-/** Resend-compatible webhook payload. */
-export function webhookPayload(email: EmailRow, type: EventType, at: string, extra: Record<string, unknown>) {
+/** Resend-compatible email webhook payload (§9.3): adds message_id, broadcast_id and template_id. */
+export function webhookPayload(email: EmailRow, type: EmailEventType, at: string, extra: Record<string, unknown>) {
   return {
     type,
     created_at: at,
     data: {
       email_id: email.id,
       created_at: email.created_at,
+      ...(email.message_id ? { message_id: email.message_id } : {}),
+      ...(email.broadcast_id ? { broadcast_id: email.broadcast_id } : {}),
+      ...(email.template_id ? { template_id: email.template_id } : {}),
       from: email.from_addr,
       to: json<string[]>(email.to_addrs, []),
       subject: email.subject,
@@ -107,7 +170,19 @@ export function webhookPayload(email: EmailRow, type: EventType, at: string, ext
   };
 }
 
-async function fanOut(env: Env, type: EventType, payload: unknown) {
+/**
+ * Emit a non-email webhook (contact.*, suppression.*, topic.*, domain.*, broadcast.*):
+ * envelope `{type, created_at, data}`. Never throws: a webhook problem must not break the caller.
+ */
+export async function emitWebhook(env: Env, type: EventType | string, data: Record<string, unknown>, at: string = now()): Promise<void> {
+  try {
+    await fanOut(env, type, { type, created_at: at, data });
+  } catch (e) {
+    console.error("emitWebhook failed", type, e);
+  }
+}
+
+async function fanOut(env: Env, type: string, payload: unknown) {
   const { results } = await env.DB.prepare("SELECT id, events FROM webhooks WHERE enabled = 1").all<{ id: string; events: string }>();
   const targets = results.filter((w) => {
     const events = json<string[]>(w.events, []);

@@ -1,2 +1,1 @@
-# Copy to .dev.vars for local development. In production use `wrangler secret put ADMIN_TOKEN`.
-ADMIN_TOKEN=change-me-to-a-long-random-string
+ADMIN_TOKEN=replace-with-openssl-rand-hex-32 # Dashboard sign-in and admin API token. Generate one with: openssl rand -hex 32

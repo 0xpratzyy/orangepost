@@ -6,12 +6,15 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
+    "setup": "node scripts/setup.mjs",
+    "setup:local": "node scripts/setup.mjs --local",
     "dev": "npm run build:dashboard && wrangler dev",
     "dev:dashboard": "vite --config dashboard/vite.config.ts",
+    "build": "npm run build:dashboard",
     "build:dashboard": "vite build --config dashboard/vite.config.ts",
-    "db:migrate:local": "wrangler d1 migrations apply outbox --local",
-    "db:migrate": "wrangler d1 migrations apply outbox --remote",
-    "deploy": "npm run build:dashboard && wrangler d1 migrations apply outbox --remote && wrangler deploy",
+    "db:migrate:local": "wrangler d1 migrations apply DB --local",
+    "db:migrate": "wrangler d1 migrations apply DB --remote",
+    "deploy": "npm run build:dashboard && npm run db:migrate && wrangler deploy",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p dashboard/tsconfig.json"
   },
   "dependencies": {
@@ -24,6 +27,14 @@
     "@fontsource-variable/geist-mono": "^5.3.0",
     "@phosphor-icons/react": "^2.1.10",
     "@tailwindcss/vite": "^4.3.5",
+    "@tiptap/extension-image": "^3.35.2",
+    "@tiptap/extension-text-align": "^3.35.2",
+    "@tiptap/extension-text-style": "^3.35.2",
+    "@tiptap/extensions": "^3.35.2",
+    "@tiptap/pm": "^3.35.2",
+    "@tiptap/react": "^3.35.2",
+    "@tiptap/starter-kit": "^3.35.2",
+    "@tiptap/suggestion": "^3.35.2",
     "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.3.1",
@@ -33,5 +44,39 @@
     "typescript": "^7.0.2",
     "vite": "^8.4.1",
     "wrangler": "^4.170.0"
+  },
+  "cloudflare": {
+    "bindings": {
+      "ADMIN_TOKEN": {
+        "description": "Your dashboard sign-in and admin API token. Generate one with `openssl rand -hex 32`. Must be at least 32 characters."
+      },
+      "PUBLIC_URL": {
+        "description": "Optional. The https URL of this Worker, for example `https://outbox.you.workers.dev`. Leave empty and it is learned from your first visit."
+      },
+      "ADMIN_EMAIL": {
+        "description": "Optional. Where pause alerts are emailed. You can also set it later on the dashboard **Settings** page."
+      },
+      "TRACK_OPENS": {
+        "description": "`true` or `false`. Adds an open-tracking pixel to emails."
+      },
+      "TRACK_CLICKS": {
+        "description": "`true` or `false`. Rewrites links for click tracking."
+      },
+      "UNSUBSCRIBE_MAILTO": {
+        "description": "Optional second List-Unsubscribe value (a mailbox). Leave empty unless that mailbox is actually read."
+      },
+      "HARD_SUSPEND": {
+        "description": "`true` makes a Suspended health level block transactional mail too, not only broadcasts. Default `false`."
+      },
+      "DB": {
+        "description": "D1 database for emails, contacts, broadcasts and settings. Migrations run during deploy."
+      },
+      "WEBHOOK_QUEUE": {
+        "description": "Queue for outgoing webhook deliveries. Keep the default name `outbox-webhooks`."
+      },
+      "EVENTS_QUEUE": {
+        "description": "Queue that receives Email Sending delivery events. Keep the default name `outbox-events`, then subscribe it to your sending domain after deploy (see the README)."
+      }
+    }
   }
 }
