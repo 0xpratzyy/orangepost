@@ -30,7 +30,7 @@ npm test             # node:test, run with --experimental-strip-types
 npm run typecheck    # Worker and dashboard
 ```
 
-Tests are `*.test.ts` files next to the code in `src/worker/lib/` and `dashboard/src/components/editor/`. Keep tested logic pure (no D1, no `Env`) and use `node:test` with `node:assert`. CI runs the typecheck, the tests, a dashboard build and `wrangler deploy --dry-run`.
+Tests are `*.test.ts` files next to the code in `src/worker/lib/` and `dashboard/src/components/editor/`. Keep tested logic pure (no D1, no `Env`) and use `node:test` with `node:assert`. Before opening a PR, run `npm run typecheck`, `npm test` and `npx wrangler deploy --dry-run --outdir dist-worker`.
 
 ## Migrations
 

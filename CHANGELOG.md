@@ -15,7 +15,7 @@
 - Dashboard: onboarding flow, Settings, Logs, Usage, Received mail, command palette.
 - Attachment fetching hardened: https only, public hosts, redirect checks, size and time limits.
 - Migrations 0011 to 0014 (send reliability, request logs, inbound, assets). Run `npm run deploy`, which migrates before deploying.
-- Tooling: `npm test`, CI runs tests, `engines.node >= 22.6`, CONTRIBUTING and SECURITY docs.
+- Tooling: `npm test`, `engines.node >= 22.6`, CONTRIBUTING and SECURITY docs.
 
 ## 0.1.0
 
