@@ -36,7 +36,7 @@ Locally the `send_email` binding is a simulator: messages are accepted but nothi
 1. Click the button. Cloudflare copies the repo to your GitHub or GitLab account, creates the D1 database and queues, and deploys.
 2. Keep the default queue names (`outbox-events`, `outbox-webhooks`). Set `ADMIN_TOKEN` to the output of `openssl rand -hex 32` (32 characters minimum; a placeholder is refused on a public URL).
 3. Check that the deploy command is `npm run deploy` (Worker, Settings, Build).
-4. Onboard your sending domain: Cloudflare dashboard, Email Service, Email Sending, add the domain. Or run `npx wrangler email sending enable mail.example.com`.
+4. Onboard your sending domain: Cloudflare dashboard, Email Service, Email Sending, add the domain. Or run `npx wrangler email sending enable mail.example.com`. Or connect a Cloudflare API token (see [Onboarding a domain from the dashboard](#onboarding-a-domain-from-the-dashboard)) and use Domains, Add domain, which does steps 4 and 5 for you.
 5. Subscribe to delivery events: Queues, `outbox-events`, Subscriptions, source Email Sending, your domain, all `message.*` events. Once per sending domain. Without this nothing is marked delivered or bounced.
 6. Open the `*.workers.dev` URL, sign in with the token and follow the onboarding flow and the Setup page, which checks each step and sends a test email.
 
@@ -225,6 +225,7 @@ Compat: `R` matches a Resend endpoint, `X` is an Outbox extension.
 | `POST /api-keys`, `GET /api-keys`, `PATCH /api-keys/:id`, `DELETE /api-keys/:id` | R | API keys |
 | `GET /domains`, `POST /domains`, `GET /domains/:id`, `PATCH /domains/:id`, `DELETE /domains/:id` | R | Domains |
 | `POST /domains/:id/verify` | R | Re-check DNS |
+| `POST /domains/onboard` | X | With a Cloudflare token connected: enable Email Sending, check DNS, subscribe delivery events, register the domain. Body `{name, step?}`. Idempotent |
 | `GET /domains/:id/warmup`, `PATCH /domains/:id/warmup` | X | Warmup schedule |
 
 ### Operations and settings
@@ -244,7 +245,7 @@ Compat: `R` matches a Resend endpoint, `X` is an Outbox extension.
 ### Differences from Resend
 
 - Sent-attachment retrieval (`GET /emails/:id/attachments`) returns 404. Attachment contents are not stored.
-- `POST /domains` records the domain and checks DNS. It does not create the domain in Cloudflare. Onboard the domain in the Cloudflare dashboard (or `wrangler email sending enable`).
+- `POST /domains` records the domain and checks DNS. It does not create the domain in Cloudflare, and its response is the same with or without a Cloudflare token. To also enable Email Sending and subscribe delivery events, use `POST /domains/onboard` (needs a connected token), `npm run setup -- --domain <name>`, or the Cloudflare dashboard.
 - Only one `reply_to` address is accepted, because Cloudflare Email Service sends a single Reply-To.
 - `tags` are stored and returned by Outbox but are not forwarded to Cloudflare.
 - `audiences` is a legacy alias. Contacts are global and segments replace audiences.
@@ -283,6 +284,20 @@ Set variables in `wrangler.jsonc` under `vars` (or `.dev.vars` locally). `ADMIN_
 | `ADMIN_EMAIL` | empty | Where pause alerts and the digest go. The Settings value overrides it. |
 | `UNSUBSCRIBE_MAILTO` | empty | Optional second `List-Unsubscribe` value. Set it only if you read that mailbox. |
 | `HARD_SUSPEND` | `false` | `true` makes a Suspended health level block transactional mail too. |
+| `CF_API_TOKEN` | none, optional secret | Cloudflare API token that lets the dashboard onboard sending domains. Wins over a token pasted in Settings, Advanced. See below. |
+
+### Onboarding a domain from the dashboard
+
+Optional. By default Add domain only registers a domain (DNS checks, warmup, health), and you onboard it in Cloudflare with `npm run setup -- --domain mail.example.com`. Give Outbox a Cloudflare API token and Add domain does it for you: it finds the zone, turns on Email Sending, reads the DNS records, subscribes the `outbox-events` queue to the domain's `message.*` events, and registers the domain, with a live checklist. Every step checks first, so Retry is safe.
+
+Set the token as the `CF_API_TOKEN` secret (`npx wrangler secret put CF_API_TOKEN`), or paste it in Settings, Advanced, Cloudflare connection. The secret wins if both exist. The token is write-only: Outbox keeps it in your own D1 database and the API only returns its last four characters. Create it at [dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens) with these permissions, scoped to your account and zone:
+
+- Account Settings: Read (to list accounts)
+- Zone: Read and DNS: Read
+- Email Sending: Write
+- Queues: Write
+
+Skip it and nothing changes: Add domain shows the setup command instead. `npm run setup` also registers the domain in the deployed Outbox when it finishes.
 
 Bindings: `DB` (D1), `EMAIL` (Email Service send), `WEBHOOK_QUEUE` and `EVENTS_QUEUE` (Queues), `ASSETS` (dashboard). `MEDIA` is an optional R2 bucket: without it a CSV import is stored in D1 and limited to 1.5 MB; with it, up to 20 MB. Imports are capped at 50,000 rows.
 
@@ -318,7 +333,7 @@ Email Routing --email() handler--> Outbox Worker --> D1 + email.received webhook
 
 Not done yet:
 
-- Domain onboarding from the dashboard. Domains are still added in the Cloudflare dashboard or with wrangler.
+- Domain onboarding from the dashboard needs an optional Cloudflare API token. Without one, use `npm run setup` or the Cloudflare dashboard.
 - No React Email rendering. Templates are HTML with variables, or built in the visual editor.
 - Dynamic segment property filters compare values as text, so numbers and dates in properties are not compared numerically.
 - Sent attachments are not stored, so they cannot be retrieved later.

@@ -49,6 +49,8 @@ export interface Env {
   UNSUBSCRIBE_MAILTO?: string;
   /** "true": a suspended health level blocks transactional sends too, not only broadcast launches. */
   HARD_SUSPEND?: string;
+  /** Optional secret. A Cloudflare API token that lets the dashboard onboard sending domains. Wins over a token saved in Settings. */
+  CF_API_TOKEN?: string;
 }
 
 export interface WebhookJob {

@@ -1,23 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowCounterClockwise, ArrowLeft, BracketsCurly, CheckCircle, ClockCounterClockwise, Copy, DotsThree, LinkSimple, Plus, Trash, X } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, ArrowLeft, CheckCircle, ClockCounterClockwise, Copy, DotsThree, Trash } from "@phosphor-icons/react";
 import {
-  Button, Callout, ChipInput, Drawer, ErrorState, Field, HoldButton, Input, Menu, NotFound, Num, Popover, Segmented, Select, Skeleton, StatusChip, Tabs, Textarea, Time, TypedConfirm,
-  fmtBytes, toast, useAction, type MenuItem,
+  Button, Callout, ChipInput, Drawer, ErrorState, Field, HoldButton, Input, Menu, NotFound, Num, Popover, Segmented, Skeleton, StatusChip, Tabs, Time, TypedConfirm,
+  toast, useAction, useQueryParam, type MenuItem,
 } from "../ui";
 import { ApiError, templatesApi, useApi, type List, type Template, type TemplateInput, type TemplateVersion } from "../api";
 import { href, navigate } from "../router";
 import { RESERVED_VARIABLES, VARIABLE_KEY_RE, renderTags, usedKeys } from "../components/audience/merge";
 import { EmailPreview } from "../components/audience/TemplatePreview";
-import { Gutter, WRAP, WrapMirror, useWrapRows } from "../components/broadcast/HtmlEditor";
+import { HtmlEditor } from "../components/template/HtmlEditor";
+import { TestStep, type Var } from "../components/template/TestStep";
 import { FieldSkeleton } from "../components/audience/shared";
 import {
   GeneratedBanner, SelectedBlockStrip, SizeMeter, StylesDisclosure, VisualCanvas, VisualHint, appendUnsubscribe, useMedia,
 } from "../components/broadcast/VisualContent";
-import { emailHtmlFromDoc, emptyDoc, parseEmailDoc, type EmailDoc, type EmailEditorHandle, type EmailStyles, type SelectedBlock } from "../components/editor";
+import { emailHtmlFromDoc, emptyDoc, isDocEmpty, parseEmailDoc, type EmailDoc, type EmailEditorHandle, type EmailStyles, type SelectedBlock } from "../components/editor";
 
 /* #/templates/:id/edit. DESIGN_SPEC §5.9: editor left, preview right, autosave, publish with hold, version history. */
 
-interface Var { uid: string; key: string; type: "string" | "number"; fallback: string }
+type PaneTab = "details" | "content" | "test";
+const PANE_TABS: PaneTab[] = ["details", "content", "test"];
 interface Draft {
   name: string; alias: string; subject: string; from: string; replyTo: string[]; html: string; text: string; vars: Var[];
   /** Visual editor document; null = hand-written HTML. Saved together with html. */
@@ -102,7 +104,11 @@ function Editor({ t, reload }: { t: Template; reload: () => void }) {
   const [view, setView] = useState<"edit" | "preview">("edit");
   const [bodyTab, setBodyTab] = useState<"visual" | "html">(() => (t.editor_json != null || !(t.html ?? "").trim() ? "visual" : "html"));
   const [pane, setPane] = useState<"edit" | "preview">("edit");
-  const [aux, setAux] = useState<"variables" | "test" | "text">("variables");
+  const [tabQ, setTabQ] = useQueryParam("tab");
+  // Opens on Content once the name and subject are filled in, on Details otherwise.
+  const defaultTab = useRef<PaneTab>(t.name.trim() && (t.subject ?? "").trim() ? "content" : "details");
+  const tab: PaneTab = PANE_TABS.includes(tabQ as PaneTab) ? (tabQ as PaneTab) : defaultTab.current;
+  const goTab = (next: PaneTab, top = false) => { setTabQ(next); if (top) window.scrollTo({ top: 0 }); };
   const wide = useMedia("(min-width: 1280px)");
   const visual = useRef<EmailEditorHandle>(null);
   const [block, setBlock] = useState<SelectedBlock | null>(null);
@@ -180,7 +186,7 @@ function Editor({ t, reload }: { t: Template; reload: () => void }) {
     const next = appendUnsubscribe(doc);
     edit({ editorJson: next, html: emailHtmlFromDoc(next) });
   };
-  const showCanvas = bodyTab === "visual" && pane === "edit";
+  const showCanvas = tab === "content" && bodyTab === "visual" && pane === "edit";
   useEffect(() => { if (!showCanvas) setBlock(null); }, [showCanvas]);
   const canvas = (
     <VisualCanvas
@@ -258,10 +264,7 @@ function Editor({ t, reload }: { t: Template; reload: () => void }) {
   const [device, setDevice] = useState<"desktop" | "mobile">("desktop");
   const [mode, setMode] = useState<"light" | "dark">("light");
   const [invert, setInvert] = useState(false);
-  const [dataMode, setDataMode] = useState<"form" | "json">("form");
   const [testVals, setTestVals] = useState<Record<string, string>>({});
-  const [json, setJson] = useState("");
-  const [jsonErr, setJsonErr] = useState<string | null>(null);
   const vars = useMemo(() => {
     const out: Record<string, string> = { ...SAMPLE };
     for (const v of d.vars) { const tv = testVals[v.key]; out[v.key] = tv != null && tv !== "" ? tv : v.fallback; }
@@ -273,8 +276,23 @@ function Editor({ t, reload }: { t: Template; reload: () => void }) {
     const declared = new Set(d.vars.map((v) => v.key));
     return usedKeys(`${d.subject}\n${d.html}\n${d.text}`).filter((k) => !declared.has(k));
   }, [d.subject, d.html, d.text, d.vars]);
+  // Variables the email uses that have no default: undeclared, or declared with an empty fallback.
+  const noDefault = useMemo(() => {
+    const fb = new Map(d.vars.map((v) => [v.key, v.fallback.trim()]));
+    return usedKeys(`${d.subject}\n${d.html}\n${d.text}`).filter((k) => !fb.get(k));
+  }, [d.subject, d.html, d.text, d.vars]);
+  const bodyEmpty = !d.html.trim() || (!!d.editorJson && isDocEmpty(d.editorJson));
+  const issues: Record<PaneTab, boolean> = { details: !d.subject.trim() || !!aliasErr, content: bodyEmpty, test: noDefault.length > 0 || varErrors.some(Boolean) };
+  const tabLabel = (label: string, issue: boolean) => (
+    <span className="inline-flex items-center gap-[6px]">{label}{issue && <span className="inline-block w-[6px] h-[6px] rounded-full flex-none" style={{ background: "var(--warn)" }} role="img" aria-label="needs attention" />}</span>
+  );
+  const nextBtn = (to: PaneTab, label: string) => (
+    <div className="mt-8 pt-4 border-t border-line flex justify-end">
+      <Button size="sm" variant="ghost" onClick={() => goTab(to, true)}>Next: {label} →</Button>
+    </div>
+  );
 
-  const visualPane = bodyTab === "visual" && wide;
+  const visualPane = tab === "content" && bodyTab === "visual" && wide;
   const editing = visualPane && pane === "edit";
   const saveLabel: ReactNode = save.state === "saving" ? "Saving…" : save.state === "dirty" ? "Unsaved changes" : save.state === "error" ? <span className="text-danger">Not saved</span> : save.state === "saved" ? <>Saved <SinceNow at={save.at!} /></> : <>Edited <Time value={t.updated_at} /></>;
 
@@ -332,26 +350,34 @@ function Editor({ t, reload }: { t: Template; reload: () => void }) {
       <div className="pad pt-6 grid gap-x-10 gap-y-8 xl:grid-cols-[minmax(440px,5fr)_7fr] min-w-0">
         {/* left */}
         <div className={`min-w-0 ${view === "preview" ? "hidden xl:block" : ""}`}>
-          <section className="grid gap-4">
-            <h2 className="t-h2">Envelope</h2>
-            <div className="grid gap-4 sm:grid-cols-[1.2fr_1fr]">
-              <Field label="Name" htmlFor="tp-name"><Input id="tp-name" value={d.name} onChange={(e) => edit({ name: e.target.value })} /></Field>
-              <Field label="Alias" htmlFor="tp-alias" optional error={aliasErr ?? (save.err?.field === "alias" ? save.err.message : null)} hint={!aliasErr ? "Send by alias instead of id." : undefined}>
-                <Input id="tp-alias" mono value={d.alias} onChange={(e) => edit({ alias: e.target.value })} placeholder="order-shipped" invalid={!!aliasErr} />
-              </Field>
-            </div>
-            <Field label="Subject" htmlFor="tp-subj" hint="Variables work here too."><Input id="tp-subj" value={d.subject} onChange={(e) => edit({ subject: e.target.value })} placeholder="Your order {{{ORDER_ID}}} has shipped" /></Field>
-            <div className="grid gap-4">
-              <Field label="From" htmlFor="tp-from" optional hint="Used when the send doesn't set one."><Input id="tp-from" value={d.from} onChange={(e) => edit({ from: e.target.value })} placeholder="Orders <orders@example.com>" /></Field>
-              <Field label="Reply-to" optional><ChipInput label="Reply-to addresses" value={d.replyTo} onChange={(v) => edit({ replyTo: v })} placeholder="support@example.com" /></Field>
-            </div>
-          </section>
+          <div className="sticky top-[100px] lg:top-[48px] z-10 -mx-[var(--gut)] px-[var(--gut)] pt-3 pb-3 -mt-6 bg-[var(--bg)] border-b border-line">
+            <Tabs label="Template section" value={tab} onChange={(v) => goTab(v as PaneTab)} items={[
+              { id: "details", label: tabLabel("Details", issues.details) },
+              { id: "content", label: tabLabel("Content", issues.content) },
+              { id: "test", label: tabLabel("Test", issues.test) },
+            ]} />
+          </div>
 
-          <section className="mt-8">
-            <div className="flex items-center gap-3 mb-3">
-              <h2 className="t-h2">Body</h2>
-              <Segmented label="Body editor" value={bodyTab} onChange={(v) => { setBodyTab(v); if (v === "visual") setPane("edit"); }} options={[{ id: "visual", label: "Visual" }, { id: "html", label: "HTML" }]} />
-            </div>
+          {tab === "details" && (
+            <section className="grid gap-4 pt-4">
+              <div className="grid gap-4 sm:grid-cols-[1.2fr_1fr]">
+                <Field label="Name" htmlFor="tp-name"><Input id="tp-name" value={d.name} onChange={(e) => edit({ name: e.target.value })} /></Field>
+                <Field label="Alias" htmlFor="tp-alias" optional error={aliasErr ?? (save.err?.field === "alias" ? save.err.message : null)} hint={!aliasErr ? "Send by alias instead of id." : undefined}>
+                  <Input id="tp-alias" mono value={d.alias} onChange={(e) => edit({ alias: e.target.value })} placeholder="order-shipped" invalid={!!aliasErr} />
+                </Field>
+              </div>
+              <Field label="Subject" htmlFor="tp-subj" hint="Variables work here too."><Input id="tp-subj" value={d.subject} onChange={(e) => edit({ subject: e.target.value })} placeholder="Your order {{{ORDER_ID}}} has shipped" /></Field>
+              <div className="grid gap-4">
+                <Field label="From" htmlFor="tp-from" optional hint="Used when the send doesn't set one."><Input id="tp-from" value={d.from} onChange={(e) => edit({ from: e.target.value })} placeholder="Orders <orders@example.com>" /></Field>
+                <Field label="Reply-to" optional><ChipInput label="Reply-to addresses" value={d.replyTo} onChange={(v) => edit({ replyTo: v })} placeholder="support@example.com" /></Field>
+              </div>
+            </section>
+          )}
+
+          {tab === "content" && (
+            <section className="pt-4">
+              <Segmented label="Body editor" value={bodyTab} onChange={(v) => { setBodyTab(v); if (v === "visual") setPane("edit"); }} options={[{ id: "visual", label: "Editor" }, { id: "html", label: "HTML" }]} />
+              <div className="mt-3">
             {bodyTab === "visual" ? (
               <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
                 {visualDoc ? (
@@ -384,100 +410,20 @@ function Editor({ t, reload }: { t: Template; reload: () => void }) {
                 <HtmlEditor value={d.html} onChange={(html) => edit({ html })} variables={d.vars.map((v) => v.key)} readOnly={!!d.editorJson} />
               </>
             )}
-          </section>
+              </div>
+            </section>
+          )}
 
-          <section className="mt-8">
-            <Tabs label="Template extras" value={aux} onChange={(v) => setAux(v as typeof aux)} items={[
-              { id: "variables", label: "Variables", count: d.vars.length || null },
-              { id: "test", label: "Test data" },
-              { id: "text", label: "Plain text" },
-            ]} />
-            <div className="mt-4">
-              {aux === "variables" && (
-          <div className="grid gap-3">
-            <div className="flex items-center justify-end">
-              <Button size="sm" variant="ghost" icon={<Plus size={13} />} onClick={() => edit({ vars: [...d.vars, { uid: uid(), key: "", type: "string", fallback: "" }] })}>Add variable</Button>
-            </div>
-            {d.vars.length > 0 ? (
-              <div>
-                <div className="hidden sm:grid grid-cols-[minmax(0,1.3fr)_104px_minmax(0,1fr)_28px] gap-2 text-[12px] text-muted pb-1">
-                  <span>Key</span><span>Type</span><span>Fallback</span><span />
-                </div>
-                {d.vars.map((v, i) => (
-                  <div key={v.uid} className="grid grid-cols-[minmax(0,1fr)_96px_28px] sm:grid-cols-[minmax(0,1.3fr)_104px_minmax(0,1fr)_28px] gap-2 items-start py-1">
-                    <div className="min-w-0">
-                      <Input aria-label="Variable key" mono value={v.key} invalid={!!varErrors[i]} placeholder="ORDER_ID"
-                        onChange={(e) => edit({ vars: d.vars.map((x) => (x.uid === v.uid ? { ...x, key: e.target.value } : x)) })} />
-                      {varErrors[i] && <p className="field-error">{varErrors[i]}</p>}
-                    </div>
-                    <Select aria-label="Variable type" value={v.type} onChange={(val) => edit({ vars: d.vars.map((x) => (x.uid === v.uid ? { ...x, type: val as Var["type"] } : x)) })} options={[{ value: "string", label: "string" }, { value: "number", label: "number" }]} />
-                    <Input aria-label="Fallback" mono value={v.fallback} placeholder="fallback" className="col-span-2 sm:col-span-1 order-last sm:order-none"
-                      onChange={(e) => edit({ vars: d.vars.map((x) => (x.uid === v.uid ? { ...x, fallback: e.target.value } : x)) })} />
-                    <button type="button" className="icon-btn mt-[2px]" aria-label={`Remove ${v.key || "variable"}`} onClick={() => edit({ vars: d.vars.filter((x) => x.uid !== v.uid) })}><X size={13} /></button>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <p className="text-[13px] text-muted">No variables. Add one, then use it as <span className="mono text-fg-2">{"{{{KEY|fallback}}}"}</span>.</p>
-            )}
-            {undeclared.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 text-[12.5px]">
-                <span className="text-warn">Used but not declared:</span>
-                {undeclared.map((k) => (
-                  <button key={k} type="button" className="chip chip-warn mono hover:opacity-80 transition-opacity" onClick={() => edit({ vars: [...d.vars, { uid: uid(), key: k, type: "string", fallback: "" }] })} title="Declare it">
-                    {k} <Plus size={10} weight="bold" />
-                  </button>
-                ))}
-              </div>
-            )}
-            <p className="text-[12px] text-faint">Reserved: <span className="mono">{RESERVED_VARIABLES.join(", ")}</span>. Contact data is always available as <span className="mono">{"{{{contact.first_name}}}"}</span>.</p>
-          </div>
-              )}
-              {aux === "test" && (
-          <div>
-            <div className="flex items-center justify-between gap-3 mb-3">
-              <span className="text-[12.5px] text-muted">Values used in the preview.</span>
-              <Segmented label="Test data input" value={dataMode} onChange={(m) => {
-                if (m === "json") { setJson(JSON.stringify(Object.fromEntries(d.vars.map((v) => [v.key, testVals[v.key] ?? ""])), null, 2)); setJsonErr(null); }
-                setDataMode(m);
-              }} options={[{ id: "form", label: "Form" }, { id: "json", label: "JSON" }]} />
-            </div>
-            {d.vars.length === 0 ? (
-              <p className="text-[13px] text-muted">Declare variables to try values here. Contact tags preview as <span className="text-fg-2">Inès Okafor</span>.</p>
-            ) : dataMode === "form" ? (
-              <div className="grid gap-2">
-                {d.vars.filter((v) => v.key).map((v) => (
-                  <div key={v.uid} className="grid grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-center gap-3">
-                    <span className="mono text-[12.5px] text-fg-2 truncate">{v.key}</span>
-                    <Input aria-label={`Test value for ${v.key}`} mono={v.type === "number"} value={testVals[v.key] ?? ""} placeholder={v.fallback || "empty"} onChange={(e) => setTestVals({ ...testVals, [v.key]: e.target.value })} />
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <Field error={jsonErr}>
-                <Textarea mono value={json} invalid={!!jsonErr} className="!min-h-[120px] !text-[12.5px]"
-                  onChange={(e) => {
-                    setJson(e.target.value);
-                    try {
-                      const o = JSON.parse(e.target.value) as Record<string, unknown>;
-                      if (!o || typeof o !== "object" || Array.isArray(o)) throw new Error("Use an object of KEY: value");
-                      setTestVals(Object.fromEntries(Object.entries(o).map(([k, val]) => [k, val == null ? "" : String(val)])));
-                      setJsonErr(null);
-                    } catch (err) { setJsonErr((err as Error).message); }
-                  }} />
-              </Field>
-            )}
-          </div>
-              )}
-              {aux === "text" && (
-          <div>
-            <Field label="Plain-text version" optional hint="Leave empty and Outbox generates it from the HTML.">
-              <Textarea mono value={d.text} onChange={(e) => edit({ text: e.target.value })} className="!min-h-[96px] !text-[12.5px]" placeholder={"Hi {{{contact.first_name|there}}},\nYour order {{{ORDER_ID}}} has shipped."} />
-            </Field>
-          </div>
-              )}
-            </div>
-          </section>
+          {tab === "test" && (
+            <TestStep
+              vars={d.vars} errors={varErrors} undeclared={undeclared} onVars={(vars) => edit({ vars })}
+              text={d.text} onText={(text) => edit({ text })} testVals={testVals} onTestVals={setTestVals}
+            />
+          )}
+
+          {tab === "details" && nextBtn("content", "Content")}
+          {tab === "content" && nextBtn("test", "Test")}
+          <div className="h-16" />
         </div>
 
         {/* right: preview */}
@@ -499,7 +445,7 @@ function Editor({ t, reload }: { t: Template; reload: () => void }) {
           </div>
           {editing
             ? <div className="mt-6">{canvas}</div>
-            : <EmailPreview html={renderedHtml} device={device} mode={mode} invert={invert} empty="Nothing to preview yet. Paste HTML on the left." />}
+            : <EmailPreview html={renderedHtml} device={device} mode={mode} invert={invert} empty="Nothing to preview yet. Write the body on the Content tab." />}
         </div>
       </div>
 
@@ -522,63 +468,6 @@ function SinceNow({ at }: { at: number }) {
   return <span className="mono">{s < 60 ? `${s}s` : `${Math.round(s / 60)}m`} ago</span>;
 }
 
-/* ---------- HTML editor (textarea + line gutter, on the page background with one hairline) ---------- */
-
-function HtmlEditor({ value, onChange, variables, readOnly }: { value: string; onChange: (v: string) => void; variables: string[]; readOnly?: boolean }) {
-  const ta = useRef<HTMLTextAreaElement>(null);
-  const gutter = useRef<HTMLDivElement>(null);
-  const mirror = useRef<HTMLDivElement>(null);
-  const logical = useMemo(() => value.split("\n"), [value]);
-  const rows = useWrapRows(logical, mirror);
-  // Size to the content (soft-wrapped rows) between 180px and 70vh, so a short email has no tall empty box.
-  const height = Math.max(180, rows.reduce((a, b) => a + b, 0) * 20 + 22);
-  const size = useMemo(() => new TextEncoder().encode(value).length, [value]);
-  const hasUnsub = /\{\{\{?\s*(RESEND_UNSUBSCRIBE_URL|UNSUBSCRIBE_URL)/i.test(value);
-  const insert = (text: string) => {
-    const el = ta.current;
-    if (!el) { onChange(value + text); return; }
-    const a = el.selectionStart, b = el.selectionEnd;
-    const next = value.slice(0, a) + text + value.slice(b);
-    onChange(next);
-    requestAnimationFrame(() => { el.focus(); el.selectionStart = el.selectionEnd = a + text.length; });
-  };
-  const items: MenuItem[] = [
-    ...variables.filter(Boolean).map((k, i) => ({ key: `v-${k}`, label: <span className="mono">{k}</span>, group: i === 0 ? "Template variables" : undefined, onSelect: () => insert(`{{{${k}}}}`) })),
-    ...["first_name", "last_name", "email"].map((k, i) => ({ key: `c-${k}`, label: <span className="mono">contact.{k}</span>, group: i === 0 ? "Contact" : undefined, separator: i === 0 && variables.length > 0, onSelect: () => insert(`{{{contact.${k}${k === "first_name" ? "|there" : ""}}}}`) })),
-    { key: "unsub", label: <span className="mono">RESEND_UNSUBSCRIBE_URL</span>, separator: true, onSelect: () => insert("{{{RESEND_UNSUBSCRIBE_URL}}}") },
-  ];
-  return (
-    <div>
-      {!readOnly && <div className="flex flex-wrap items-center gap-1 mb-2 min-h-[28px]">
-        {!readOnly && <Menu label="Insert variable" triggerClass="btn btn-ghost btn-sm" width={240} trigger={<><BracketsCurly size={13} /> Insert variable</>} items={items} />}
-        {!readOnly && <Button size="sm" variant="ghost" icon={<LinkSimple size={13} />} onClick={() => insert(`<a href="{{{RESEND_UNSUBSCRIBE_URL}}}">Unsubscribe</a>`)}>Unsubscribe link</Button>}
-        <span className="flex-1" />
-        <span className={`mono text-[12px] ${size > 90 * 1024 ? "text-warn" : "text-faint"}`} title={size > 90 * 1024 ? "Gmail clips messages over 102 KB" : undefined}>{fmtBytes(size)}</span>
-      </div>}
-      <div className="flex rounded-[12px] border border-line overflow-hidden focus-within:border-[var(--line-focus)] transition-colors">
-        <div ref={gutter} aria-hidden className="w-[36px] flex-none overflow-hidden py-[10px] text-right pr-2 select-none mono text-[12.5px] leading-[20px] text-faint" style={{ maxHeight: "70vh" }}>
-          <Gutter rows={rows} />
-        </div>
-        <div className="relative flex-1 min-w-0 flex">
-        <WrapMirror lines={logical} mirrorRef={mirror} padding="10px 12px 10px 0" font={{ fontFamily: "var(--font-mono)", fontSize: 12.5, lineHeight: "20px", tabSize: 2 }} />
-        <textarea
-          ref={ta} value={value} spellCheck={false} aria-label="HTML" readOnly={readOnly}
-          onChange={(e) => onChange(e.target.value)}
-          onScroll={(e) => { if (gutter.current) gutter.current.scrollTop = e.currentTarget.scrollTop; }}
-          onKeyDown={(e) => { if (e.key === "Tab" && !e.shiftKey && !readOnly) { e.preventDefault(); insert("  "); } }}
-          className="flex-1 min-w-0 max-h-[70vh] bg-transparent outline-none border-0 resize-none py-[10px] pr-3 mono text-[12.5px] leading-[20px] text-fg-2 overflow-y-auto overflow-x-hidden thin-scroll"
-          style={{ ...WRAP, tabSize: 2, height }}
-        />
-        </div>
-      </div>
-      <p className={`text-[12px] mt-2 flex items-start gap-2 ${hasUnsub ? "text-muted" : "text-warn"}`}>
-        {hasUnsub
-          ? <><CheckCircle size={13} weight="bold" className="text-accent mt-[2px] flex-none" /><span>Unsubscribe link found. Broadcasts add the one-click header on send.</span></>
-          : <>No unsubscribe link. Fine for receipts; a broadcast using this template gets Outbox's footer appended.</>}
-      </p>
-    </div>
-  );
-}
 
 /* ---------- version history ---------- */
 

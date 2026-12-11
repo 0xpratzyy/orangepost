@@ -155,7 +155,7 @@ export interface SetupCheck {
   blocks_broadcasts?: boolean;
   action?: { label: string; href?: string; command?: string };
 }
-export interface SetupStatus { checks: SetupCheck[]; public_url: string | null; events_flowing?: boolean }
+export interface SetupStatus { checks: SetupCheck[]; public_url: string | null; events_flowing?: boolean; /** `Sender <hello@domain>` for the test email, null until a domain is known. */ test_from?: string | null }
 
 export const WEBHOOK_EVENTS = [
   "*", "email.scheduled", "email.sent", "email.delivered", "email.delivery_delayed",
@@ -340,8 +340,19 @@ export interface BroadcastDefaults {
   day_gap_hours: number;
   pause_on_bounce: boolean; pause_on_complaint: boolean;
 }
+/** Optional Cloudflare API token connection (Settings, Advanced). The token is write-only and never returned. */
+export interface CloudflareConnection {
+  connected: boolean; source: "secret" | "dashboard" | null; token_last4: string | null;
+  account_id: string | null; account_name: string | null; verified_at: string | null;
+  missing_permissions: string[];
+  /** Set when the token sees several accounts and none is chosen yet. */
+  accounts: { id: string; name: string }[] | null;
+  events_queue: string;
+}
 export interface Settings {
   public_url: string | null; public_url_ok: boolean;
+  /** Absent only on older deployments. */
+  cloudflare?: CloudflareConnection;
   postal_address: string | null; admin_email: string | null; sender_name: string | null;
   /** true: a missing postal address blocks launch; false (default): preflight only warns. */
   require_postal_address: boolean;
@@ -355,6 +366,8 @@ export interface Settings {
 /** null resets a default to the built-in value. warmup_schedule also accepts text ("50, 100, 150, rest"). */
 export type SettingsPatch = Partial<{
   postal_address: string | null; admin_email: string | null; sender_name: string | null; require_postal_address: boolean | null; digest_enabled: boolean | null;
+  /** api_token saves and verifies it (null disconnects); account_id picks one when the token sees several; verify re-checks. */
+  cloudflare: { api_token?: string | null; account_id?: string; verify?: boolean };
   /** true stamps onboarded_at now; false or null clears it (shows the welcome flow again). */
   onboarded: boolean | null;
   preference_page: Partial<Settings["preference_page"]>;
@@ -566,12 +579,18 @@ export const statsApi = {
   testEmail: (body: { to: string; from?: string }) => post<{ id: string }>("/stats/setup/test-email", body),
 };
 
+export type OnboardStepId = "zone" | "sending" | "dns" | "events" | "register";
+export interface OnboardResult { step: OnboardStepId; status: "ok" | "warn" | "error"; detail: string; permission?: string; data?: Record<string, unknown> }
+
 export const domainsApi = {
   listPath: () => "/domains",
   list: () => get<List<Domain>>("/domains"),
   getPath: (idOrName: string) => `/domains/${enc(idOrName)}`,
   get: (idOrName: string) => get<DomainDetail>(domainsApi.getPath(idOrName)),
   create: (name: string) => post<DomainDetail>("/domains", { name }),
+  /** One step of the Cloudflare-token onboarding (idempotent, safe to retry). */
+  onboard: (name: string, step: OnboardStepId, zone_id?: string) =>
+    post<{ steps: OnboardResult[] }>("/domains/onboard", { name, step, ...(zone_id ? { zone_id } : {}) }).then((r) => r.steps[0]!),
   verify: (id: string) => post<Ref>(`/domains/${enc(id)}/verify`),
   update: (id: string, body: { open_tracking?: boolean; click_tracking?: boolean; transactional_policy?: string }) => patch<Ref>(`/domains/${enc(id)}`, body),
   remove: (id: string) => del<Deleted>(`/domains/${enc(id)}`),

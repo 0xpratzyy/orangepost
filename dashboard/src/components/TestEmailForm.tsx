@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { PaperPlaneTilt } from "@phosphor-icons/react";
-import { statsApi } from "../api";
+import { statsApi, useApi, type SetupStatus } from "../api";
 import { Button } from "./Button";
 import { Callout } from "./Layout";
 import { Field, Input, isEmail } from "./Form";
@@ -14,6 +14,8 @@ import { useAction } from "../ui";
 export function TestEmailForm({ onSent, focusOnParam, headless }: { onSent: () => void; focusOnParam?: boolean; headless?: boolean }) {
   const [to, setTo] = useState("");
   const [from, setFrom] = useState("");
+  const setup = useApi<SetupStatus>(statsApi.setupPath());
+  const defaultFrom = setup.data?.test_from ?? null;
   const [sent, setSent] = useState<{ id: string; to: string } | null>(null);
   const send = useAction(() => statsApi.testEmail({ to: to.trim(), ...(from.trim() ? { from: from.trim() } : {}) }), {
     toastOnError: false,
@@ -43,8 +45,8 @@ export function TestEmailForm({ onSent, focusOnParam, headless }: { onSent: () =
         <Field label="To" error={send.field === "to" ? send.error : undefined}>
           <Input ref={toRef} type="email" autoComplete="off" placeholder="you@example.com" value={to} onChange={(e) => setTo(e.target.value)} invalid={!!to && !valid} />
         </Field>
-        <Field label="From" optional hint="Defaults to hello@ your most recent sending domain." error={send.field === "from" ? send.error : undefined}>
-          <Input autoComplete="off" placeholder="Outbox <hello@mail.example.com>" value={from} onChange={(e) => setFrom(e.target.value)} />
+        <Field label="From" optional hint={defaultFrom ? "Leave empty to send from the address shown." : "Defaults to hello@ your most recent sending domain."} error={send.field === "from" ? send.error : undefined}>
+          <Input autoComplete="off" placeholder={defaultFrom ?? "Outbox <hello@mail.example.com>"} value={from} onChange={(e) => setFrom(e.target.value)} />
         </Field>
         <div className="flex items-center gap-3">
           <Button type="submit" variant="primary" icon={<PaperPlaneTilt size={14} weight="bold" />} disabled={!valid} busy={send.busy}>Send test</Button>

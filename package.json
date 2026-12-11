@@ -74,6 +74,9 @@
       "UNSUBSCRIBE_MAILTO": {
         "description": "Optional second List-Unsubscribe value (a mailbox). Leave empty unless that mailbox is actually read."
       },
+      "CF_API_TOKEN": {
+        "description": "Optional. A Cloudflare API token (Account Settings Read, Zone Read, DNS Read, Email Sending Write, Queues Write) that lets the dashboard onboard sending domains. You can also paste one later in Settings, Advanced."
+      },
       "HARD_SUSPEND": {
         "description": "`true` makes a Suspended health level block transactional mail too, not only broadcasts. Default `false`."
       },

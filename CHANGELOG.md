@@ -15,6 +15,8 @@
 - Dashboard: onboarding flow, Settings, Logs, Usage, Received mail, command palette.
 - Attachment fetching hardened: https only, public hosts, redirect checks, size and time limits.
 - Migrations 0011 to 0014 (send reliability, request logs, inbound, assets). Run `npm run deploy`, which migrates before deploying.
+- Domain onboarding from the dashboard (optional): connect a Cloudflare API token (`CF_API_TOKEN` secret or Settings, Advanced) and Add domain enables Email Sending, checks DNS, subscribes the `outbox-events` queue to `message.*` events and registers the domain, step by step and safe to retry. New `POST /domains/onboard`; `POST /domains` is unchanged. Without a token it shows `npm run setup -- --domain <name>`.
+- `npm run setup` registers the domain in the deployed Outbox. The test email form uses the first onboarded domain when nothing has been sent yet, and shows the From it will use.
 - Tooling: `npm test`, `engines.node >= 22.6`, CONTRIBUTING and SECURITY docs.
 
 ## 0.1.0

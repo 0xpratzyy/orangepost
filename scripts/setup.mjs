@@ -565,6 +565,41 @@ async function stepDeploy({ domain, zoneId, databaseId, saved }) {
   return { token, url };
 }
 
+/**
+ * Register the domain in the deployed Outbox so it shows up under Domains right away.
+ * Idempotent (409 "already exists" is fine) and never fatal: a failure only warns.
+ */
+async function registerDomain(url, token, domain) {
+  if (DRY) {
+    would(`POST ${url ?? "<worker-url>"}/domains {"name":"${domain}"} with the admin token`);
+    return;
+  }
+  if (!url || args["skip-deploy"]) return;
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const res = await fetch(`${url.replace(/\/$/, "")}/domains`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ name: domain }),
+      });
+      if (res.status === 201) return ok(`registered ${domain} in Outbox`);
+      const body = await res.json().catch(() => ({}));
+      if (res.status === 409 || /already exists/i.test(body?.message ?? "")) return ok(`${domain} is already registered in Outbox`);
+      if (res.status >= 500 && attempt < 3) {
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+      return warn(`couldn't register ${domain} in Outbox (HTTP ${res.status}${body?.message ? `: ${body.message}` : ""}). Add it under Domains in the dashboard.`);
+    } catch (e) {
+      if (attempt < 3) {
+        await new Promise((r) => setTimeout(r, 2000));
+        continue;
+      }
+      warn(`couldn't register ${domain} in Outbox (${e?.message ?? e}). Add it under Domains in the dashboard.`);
+    }
+  }
+}
+
 // ---------------------------------------------------------------- main
 
 async function main() {
@@ -582,11 +617,13 @@ async function main() {
   step("Save and finish");
   if (DRY) {
     would("write .outbox.local.json {domain, url, adminToken, databaseId, zoneId}");
+    await registerDomain(url, token, domain);
     console.log(`\n${yellow("Dry run finished.")} Nothing was created, changed or deployed.\n`);
     return;
   }
   writeLocal({ domain, url, adminToken: token, databaseId, zoneId: zone?.id ?? null });
   ok("saved .outbox.local.json (gitignored)");
+  await registerDomain(url, token, domain);
 
   const base = url ?? "https://outbox.<your-subdomain>.workers.dev";
   const line = "─".repeat(64);

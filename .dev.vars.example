@@ -9,3 +9,4 @@ ADMIN_TOKEN=replace-with-openssl-rand-hex-32 # Dashboard sign-in and admin API t
 # UNSUBSCRIBE_MAILTO=                   # Optional second List-Unsubscribe mailbox; only set if you read it
 # HARD_SUSPEND=false                    # true: a Suspended health level also blocks transactional mail
 # UNSUB_SECRET=                         # Signs unsubscribe links. Default: generated once and stored. Never rotate.
+# CF_API_TOKEN=                         # Optional Cloudflare API token so Add domain can onboard domains. Or paste one in Settings, Advanced.

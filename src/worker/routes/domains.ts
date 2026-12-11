@@ -3,13 +3,19 @@ import { listPage, mapPage, parseListParams } from "../lib/paginate";
 import { z } from "zod";
 import type { AppEnv, Env } from "../env";
 import { ApiError } from "../errors";
+import {
+  CfApiError, EVENTS_QUEUE_NAME, PERMISSIONS, ensureSendingEnabled, ensureSubscription, eventNames, findZone, getQueueId, getSendingDns,
+} from "../lib/cloudflare-api";
+import { connectedClient } from "../lib/cloudflare-config";
 import { emitWebhook } from "../lib/events";
 import { healthLevel, type HealthLevel } from "../lib/safety";
 import { json, now } from "../lib/util";
 
 /**
- * Domains (FEATURE_PLAN §5.6). Outbox does not create domains in Cloudflare: a row here registers a
+ * Domains (FEATURE_PLAN §5.6). POST /domains does not create the domain in Cloudflare: a row here registers a
  * domain for DNS checks (DoH), the warmup cap and health. Rows are also discovered from sent mail.
+ * With a Cloudflare API token connected (Settings, Advanced, or the CF_API_TOKEN secret), POST /domains/onboard
+ * also enables Email Sending and the delivery-event queue subscription (lib/cloudflare-api.ts).
  */
 export const domains = new Hono<AppEnv>();
 
@@ -269,6 +275,26 @@ const createSchema = z.object({
   warmup: z.boolean().optional(),
 });
 
+/** Insert the row, start warmup, check DNS and emit domain.created. Caller has checked it doesn't exist. */
+async function createDomainRow(env: Env, name: string, opts: { open_tracking?: boolean; click_tracking?: boolean; warmup?: boolean } = {}) {
+  const id = crypto.randomUUID();
+  const ts = now();
+  const ot = opts.open_tracking === undefined ? null : opts.open_tracking ? 1 : 0;
+  const ct = opts.click_tracking === undefined ? null : opts.click_tracking ? 1 : 0;
+  await env.DB.prepare(
+    "INSERT INTO domains (id, name, status, region, open_tracking, click_tracking, created_at, updated_at) VALUES (?, ?, 'not_started', 'cloudflare', ?, ?, ?, ?)",
+  )
+    .bind(id, name, ot, ct, ts, ts)
+    .run();
+  // New domains start warming up by default (300/day, ×1.25 per healthy day, up to 10k).
+  if (opts.warmup !== false) await env.DB.prepare("INSERT OR IGNORE INTO domain_warmup (domain_id, started_at) VALUES (?, ?)").bind(id, ts).run();
+  const d = await findDomain(env, id);
+  const records = await runVerify(env, d);
+  const fresh = await findDomain(env, id);
+  await emitWebhook(env, "domain.created", { id, name, status: fresh.status, created_at: ts });
+  return { object: "domain" as const, id, name, status: fresh.status, region: fresh.region, created_at: ts, records };
+}
+
 domains.post("/", async (c) => {
   const parsed = createSchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) throw new ApiError(422, "validation_error", parsed.error.issues[0]!.message);
@@ -276,23 +302,117 @@ domains.post("/", async (c) => {
   if (!DOMAIN_RE.test(name)) throw new ApiError(422, "validation_error", "name must be a domain like example.com");
   const exists = await c.env.DB.prepare("SELECT id FROM domains WHERE name = ?").bind(name).first();
   if (exists) throw new ApiError(409, "validation_error", `Domain ${name} already exists`);
-  const id = crypto.randomUUID();
-  const ts = now();
-  const ot = parsed.data.open_tracking === undefined ? null : parsed.data.open_tracking ? 1 : 0;
-  const ct = parsed.data.click_tracking === undefined ? null : parsed.data.click_tracking ? 1 : 0;
-  await c.env.DB.prepare(
-    "INSERT INTO domains (id, name, status, region, open_tracking, click_tracking, created_at, updated_at) VALUES (?, ?, 'not_started', 'cloudflare', ?, ?, ?, ?)",
-  )
-    .bind(id, name, ot, ct, ts, ts)
-    .run();
-  // New domains start warming up by default (300/day, ×1.25 per healthy day, up to 10k).
-  if (parsed.data.warmup !== false)
-    await c.env.DB.prepare("INSERT OR IGNORE INTO domain_warmup (domain_id, started_at) VALUES (?, ?)").bind(id, ts).run();
-  const d = await findDomain(c.env, id);
-  const records = await runVerify(c.env, d);
-  const fresh = await findDomain(c.env, id);
-  await emitWebhook(c.env, "domain.created", { id, name, status: fresh.status, created_at: ts });
-  return c.json({ object: "domain", id, name, status: fresh.status, region: fresh.region, created_at: ts, records }, 201);
+  return c.json(await createDomainRow(c.env, name, parsed.data), 201);
+});
+
+// ---------------------------------------------------------------- onboarding via the Cloudflare API (optional)
+
+const ONBOARD_STEPS = ["zone", "sending", "dns", "events", "register"] as const;
+type OnboardStep = (typeof ONBOARD_STEPS)[number];
+export interface OnboardResult {
+  step: OnboardStep;
+  status: "ok" | "warn" | "error";
+  /** Short plain sentence for the checklist row. */
+  detail: string;
+  /** Set when the token lacks a permission, so the UI can name it. */
+  permission?: string;
+  data?: Record<string, unknown>;
+}
+
+const onboardSchema = z.object({
+  name: z.string().min(3).max(253),
+  /** Run one step (the dashboard ticks its checklist step by step). Omitted: run all, stop at the first error. */
+  step: z.enum(ONBOARD_STEPS).optional(),
+  /** Result of the `zone` step, passed back so later steps skip the lookup. */
+  zone_id: z.string().regex(/^[0-9a-f]{32}$/).optional(),
+});
+
+export const setupCommand = (name: string) => `npm run setup -- --domain ${name}`;
+
+async function runOnboardStep(env: Env, step: OnboardStep, name: string, zoneIdIn: string | undefined, conn: NonNullable<Awaited<ReturnType<typeof connectedClient>>>): Promise<OnboardResult> {
+  const { cf, accountId } = conn;
+  try {
+    const zone = async () => {
+      if (zoneIdIn) return { id: zoneIdIn, name: "" };
+      const z = await findZone(cf, name, accountId);
+      if (!z) throw new CfApiError(`No Cloudflare zone for ${name} on this account. Add the domain (or its parent) to Cloudflare first.`, 404, null);
+      return z;
+    };
+    switch (step) {
+      case "zone": {
+        const z = await zone();
+        return { step, status: "ok", detail: `Zone ${z.name || name} found.`, data: { zone_id: z.id, zone_name: z.name } };
+      }
+      case "sending": {
+        const z = await zone();
+        const r = await ensureSendingEnabled(cf, z.id, name);
+        return {
+          step,
+          status: "ok",
+          detail: r.created ? "Email Sending turned on." : r.subdomain.enabled ? "Email Sending already on." : "Email Sending is set up but marked disabled in Cloudflare.",
+          data: { tag: r.subdomain.tag, enabled: r.subdomain.enabled, created: r.created },
+        };
+      }
+      case "dns": {
+        const z = await zone();
+        const { subdomain } = await ensureSendingEnabled(cf, z.id, name);
+        const { records, dnsReadable } = await getSendingDns(cf, z.id, subdomain.tag);
+        const missing = records.filter((r) => r.present === false);
+        const data = { records: records.map((r) => ({ type: r.type, name: r.name, present: r.present })) };
+        if (!records.length) return { step, status: "warn", detail: "Cloudflare hasn't published the DNS records yet. Retry in a minute.", data };
+        if (!dnsReadable) return { step, status: "warn", detail: `${records.length} records expected. Add "${PERMISSIONS.dns}" to the token to check them here.`, permission: PERMISSIONS.dns, data };
+        if (missing.length) return { step, status: "warn", detail: `${missing.length} of ${records.length} records not in the zone yet. Cloudflare usually adds them within a minute or two. Retry to check again.`, data };
+        return { step, status: "ok", detail: `${records.length} DNS records present.`, data };
+      }
+      case "events": {
+        const z = await zone();
+        const [queueId, events] = await Promise.all([getQueueId(cf, accountId), eventNames(cf, accountId)]);
+        const r = await ensureSubscription(cf, accountId, queueId, z.id, name, events);
+        if (r.created) return { step, status: "ok", detail: `Subscribed ${EVENTS_QUEUE_NAME} to ${events.length} delivery events.`, data: { created: true, events } };
+        if (r.missing_events.length)
+          return { step, status: "warn", detail: `Already subscribed, but without ${r.missing_events.join(", ")}. Edit it in the dashboard under Queues, ${EVENTS_QUEUE_NAME}, Subscriptions.`, data: { created: false, missing_events: r.missing_events } };
+        return { step, status: "ok", detail: "Already subscribed to delivery events.", data: { created: false } };
+      }
+      case "register": {
+        const existing = await env.DB.prepare("SELECT id FROM domains WHERE name = ?").bind(name).first<{ id: string }>();
+        if (existing) {
+          await runVerify(env, await findDomain(env, existing.id));
+          return { step, status: "ok", detail: "Already in Outbox. DNS re-checked.", data: { id: existing.id, created: false } };
+        }
+        const d = await createDomainRow(env, name);
+        return { step, status: "ok", detail: "Added to Outbox with a warmup.", data: { id: d.id, created: true, status: d.status } };
+      }
+    }
+  } catch (e) {
+    const m = e instanceof CfApiError ? e : null;
+    return {
+      step,
+      status: "error",
+      detail: m ? m.message : e instanceof Error ? e.message : "Something went wrong.",
+      ...(m?.permission ? { permission: m.permission } : {}),
+    };
+  }
+}
+
+// POST /domains/onboard {name, step?, zone_id?}. Idempotent: every step checks before it changes anything.
+domains.post("/onboard", async (c) => {
+  const parsed = onboardSchema.safeParse(await c.req.json().catch(() => null));
+  if (!parsed.success) throw new ApiError(422, "validation_error", parsed.error.issues[0]!.message);
+  const name = parsed.data.name.trim().toLowerCase();
+  if (!DOMAIN_RE.test(name)) throw new ApiError(422, "validation_error", "name must be a domain like example.com");
+  const conn = await connectedClient(c.env);
+  if (!conn)
+    throw new ApiError(409, "cloudflare_not_connected", `Cloudflare isn't connected. Connect a token in Settings, Advanced, or run: ${setupCommand(name)}`);
+  if (parsed.data.step) return c.json({ object: "domain_onboarding", name, steps: [await runOnboardStep(c.env, parsed.data.step, name, parsed.data.zone_id, conn)] });
+  const steps: OnboardResult[] = [];
+  let zoneId = parsed.data.zone_id;
+  for (const step of ONBOARD_STEPS) {
+    const r = await runOnboardStep(c.env, step, name, zoneId, conn);
+    steps.push(r);
+    if (r.status === "error") break;
+    if (step === "zone") zoneId = String(r.data?.zone_id ?? "") || zoneId;
+  }
+  return c.json({ object: "domain_onboarding", name, ok: steps.length === ONBOARD_STEPS.length && steps.every((r) => r.status !== "error"), steps });
 });
 
 domains.get("/:id", async (c) => {

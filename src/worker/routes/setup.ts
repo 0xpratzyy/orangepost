@@ -37,6 +37,29 @@ async function sendingDomains(env: AppEnv["Bindings"]): Promise<string[]> {
   return seen;
 }
 
+/**
+ * Domain for the test email's From: the most recent one seen in sent mail, else the first verified domain in the
+ * domains table (e.g. just onboarded from the dashboard), else the oldest registered one.
+ */
+async function testDomain(env: AppEnv["Bindings"]): Promise<string | null> {
+  const seen = (await sendingDomains(env))[0];
+  if (seen) return seen;
+  try {
+    const row = await env.DB.prepare("SELECT name FROM domains ORDER BY (status = 'verified') DESC, created_at ASC LIMIT 1").first<{ name: string }>();
+    return row?.name ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** `Sender <hello@domain>`: the sender name from Settings (else "Outbox") on the test domain. Null when no domain is known. */
+async function defaultTestFrom(env: AppEnv["Bindings"], settings?: Awaited<ReturnType<typeof loadSettings>>): Promise<string | null> {
+  const d = await testDomain(env);
+  if (!d) return null;
+  const name = ((settings ?? (await loadSettings(env))).sender_name ?? "").replace(/["<>\r\n]/g, "").trim() || "Outbox";
+  return `${name} <hello@${d}>`;
+}
+
 const count = async (env: AppEnv["Bindings"], sql: string, ...bind: unknown[]) =>
   (await env.DB.prepare(sql).bind(...bind).first<{ n: number }>())?.n ?? 0;
 
@@ -165,6 +188,7 @@ setup.get("/", async (c) => {
 
   return c.json({
     checks,
+    test_from: await defaultTestFrom(env, settings),
     public_url: publicUrl,
     public_url_ok: publicUrlOk,
     events_flowing: { ok: eventsFlowing, last_event_at: lastEventAt, sent_7d: sent7d, events_7d: events7d },
@@ -185,9 +209,9 @@ setup.post("/test-email", async (c) => {
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) throw new ApiError(422, "validation_error", "to: enter a valid email address");
   let from = typeof body.from === "string" ? body.from.trim() : "";
   if (!from) {
-    const d = (await sendingDomains(c.env))[0];
-    if (!d) throw new ApiError(422, "validation_error", "No sending domain known yet. Enter a From address on your onboarded domain, for example Outbox <hello@yourdomain.com>.");
-    from = `Outbox <hello@${d}>`;
+    const def = await defaultTestFrom(c.env);
+    if (!def) throw new ApiError(422, "validation_error", "No sending domain known yet. Enter a From address on your onboarded domain, for example Outbox <hello@yourdomain.com>.");
+    from = def;
   }
   const html = `<!doctype html><html><body style="margin:0;background:#f6f6f7;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#18181b"><div style="max-width:480px;margin:40px auto;padding:32px;background:#ffffff;border-radius:16px"><h1 style="margin:0 0 12px;font-size:22px">Outbox is working</h1><p style="margin:0 0 12px;line-height:1.6;color:#52525b">This test email was sent through your own Outbox deployment on Cloudflare Email Service.</p><p style="margin:0;line-height:1.6;color:#52525b">Next, create an API key and point your app or the Resend SDK at this deployment.</p></div></body></html>`;
   const result = await createEmail(

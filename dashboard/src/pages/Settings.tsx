@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowClockwise, PaperPlaneTilt, WarningCircle } from "@phosphor-icons/react";
 import { settingsApi, useApi, type ApiError, type BroadcastDefaults, type Settings as SettingsT, type SettingsPatch } from "../api";
+import { CloudflareConnection } from "../components/CloudflareConnection";
 import { DayGapField, PauseRule } from "../components/broadcast/DeliveryEditor";
 import { DEFAULT_DAY_GAP_HOURS, DEFAULT_WARMUP_PLAN, CUSTOM_PLAN_MAX_LIST, dayGapValid, parseScheduleText, planText } from "../components/broadcast/delivery";
 import {
@@ -459,6 +460,17 @@ export function Settings() {
                         note={<>Day <Num>1</Num> only, when one complaint is the clearest sign of a cold list.</>} />
                     </div>
                     <Saved s={st.bounce ?? st.complaint} />
+                  </SettingRow>
+                )}
+              </Group>
+
+              <Group title="Cloudflare connection">
+                {!s ? <RowsSkel n={1} /> : (
+                  <SettingRow title="API token" description="Optional. Lets Add domain turn on Email Sending and subscribe delivery events for you. Without it, run npm run setup.">
+                    <CloudflareConnection
+                      cf={s.cloudflare ?? { connected: false, source: null, token_last4: null, account_id: null, account_name: null, verified_at: null, missing_permissions: [], accounts: null, events_queue: "outbox-events" }}
+                      onChange={(cloudflare) => res.mutate((x) => (x ? { ...x, cloudflare } : x))}
+                    />
                   </SettingRow>
                 )}
               </Group>

@@ -10,22 +10,25 @@ import { ApiButton } from "../components/audience/shared";
 
 /* #/templates. DESIGN_SPEC §5.9. A table with thumbnails, never a card grid. */
 
-const STARTER = `<!doctype html>
-<html>
-  <body style="margin:0;padding:32px 24px;background:#ffffff;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#18181b">
-    <p style="font-size:15px;line-height:24px;margin:0 0 16px">Hi {{{contact.first_name|there}}},</p>
-    <p style="font-size:15px;line-height:24px;margin:0 0 16px">Your order {{{ORDER_ID}}} has shipped.</p>
-    <p style="font-size:13px;line-height:20px;color:#71717a;margin:24px 0 0">
-      <a href="{{{RESEND_UNSUBSCRIBE_URL}}}" style="color:#71717a">Unsubscribe</a>
-    </p>
-  </body>
-</html>`;
+/** New templates start in the visual editor. The editor code loads on demand so the list page stays light. */
+async function createStarter() {
+  const [{ emailHtmlFromDoc, emptyDoc }, { appendUnsubscribe }] = await Promise.all([import("../components/editor"), import("../components/broadcast/VisualContent")]);
+  const text = (t: string) => ({ type: "text", text: t });
+  const doc = appendUnsubscribe({
+    ...emptyDoc(),
+    content: { type: "doc", content: [
+      { type: "paragraph", content: [text("Hi "), { type: "variable", attrs: { key: "first_name", fallback: "there" } }, text(",")] },
+      { type: "paragraph", content: [text("Your order has shipped.")] },
+    ] },
+  });
+  return templatesApi.create({
+    name: "Untitled template", html: emailHtmlFromDoc(doc), editor_json: doc, subject: "Your order {{{ORDER_ID}}} has shipped",
+    variables: [{ key: "ORDER_ID", type: "string", fallback_value: "#0000" }],
+  });
+}
 
 export function useCreateTemplate() {
-  return useAction(
-    () => templatesApi.create({ name: "Untitled template", html: STARTER, subject: "Your order {{{ORDER_ID}}} has shipped", variables: [{ key: "ORDER_ID", type: "string", fallback_value: "#0000" }] }),
-    { onSuccess: (r) => navigate(`/templates/${r.id}/edit`), error: "Couldn't create a template" },
-  );
+  return useAction(createStarter, { onSuccess: (r) => navigate(`/templates/${r.id}/edit`), error: "Couldn't create a template" });
 }
 
 export default function Templates() {

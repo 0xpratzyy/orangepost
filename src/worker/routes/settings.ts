@@ -2,6 +2,8 @@ import { Hono } from "hono";
 import { z } from "zod";
 import type { AppEnv, Env } from "../env";
 import { ApiError } from "../errors";
+import type { CloudflareView } from "../lib/cloudflare-api";
+import { clearDashboardToken, cloudflareSettingsView, saveDashboardToken, verifyAndStore } from "../lib/cloudflare-config";
 import { getPublicUrl } from "../lib/public-url";
 import { DEFAULT_DAY_GAP_HOURS, DEFAULT_WARMUP_SCHEDULE, MAX_DAY_GAP_HOURS, parseScheduleSpec, type ScheduleItem } from "../lib/ramp";
 import { BUILTIN_SAFETY, resolveSafety, type ResolvedSafety } from "../lib/safety";
@@ -157,6 +159,15 @@ const patchSchema = z
     digest_enabled: z.union([z.boolean(), z.null()]).optional(),
     admin_email: clearable(z.string().trim().email("admin_email must be an email address").max(320)),
     sender_name: clearable(z.string().trim().max(100)),
+    // Write-only. `api_token` null disconnects; `account_id` picks one when the token sees several; `verify` re-checks.
+    cloudflare: z
+      .object({
+        api_token: z.union([z.string().max(500), z.null()]).optional(),
+        account_id: z.string().min(1).max(64).optional(),
+        verify: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
     preference_page: z
       .object({
         title: clearable(z.string().trim().max(100)),
@@ -220,12 +231,14 @@ export interface SettingsView {
     pause_on_complaint: boolean;
   };
   unsubscribe_mailto: string | null;
+  /** Optional Cloudflare API token connection. The token itself is never returned. */
+  cloudflare: CloudflareView;
   /** ISO time the welcome flow was finished or skipped; null until then. */
   onboarded_at: string | null;
 }
 
 export async function settingsView(env: Env): Promise<SettingsView> {
-  const [s, publicUrl] = await Promise.all([loadSettings(env), getPublicUrl(env)]);
+  const [s, publicUrl, cloudflare] = await Promise.all([loadSettings(env), getPublicUrl(env), cloudflareSettingsView(env)]);
   const envAdmin = env.ADMIN_EMAIL?.trim() || null;
   const preset = PRESETS.includes(s.default_safety_preset as (typeof PRESETS)[number]) ? (s.default_safety_preset as (typeof PRESETS)[number]) : "balanced";
   const pacing = s.default_pacing_seconds ? Number(s.default_pacing_seconds) : null;
@@ -255,6 +268,7 @@ export async function settingsView(env: Env): Promise<SettingsView> {
       pause_on_complaint: !!bd.safety.pause_on_complaint,
     },
     unsubscribe_mailto: env.UNSUBSCRIBE_MAILTO?.trim() || null,
+    cloudflare,
     onboarded_at: s.onboarded_at ?? null,
   };
 }
@@ -326,6 +340,13 @@ settingsRoute.on(["PATCH", "PUT"], "/", async (c) => {
             ).bind(key, value, ts),
       ),
     );
+  }
+  const cf = b.cloudflare;
+  if (cf) {
+    if (cf.api_token === null || cf.api_token === "") await clearDashboardToken(c.env);
+    else if (typeof cf.api_token === "string") await saveDashboardToken(c.env, cf.api_token);
+    if (cf.account_id) await verifyAndStore(c.env, { accountId: cf.account_id });
+    else if (cf.verify) await verifyAndStore(c.env);
   }
   return c.json(await settingsView(c.env));
 });
