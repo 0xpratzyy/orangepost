@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   ArrowBendUpLeft, CheckCircle, Clock, CursorClick, Eye, Flag, Hourglass, Pause, PaperPlaneTilt, Prohibit, X, XCircle,
   type Icon as PhIcon,
@@ -134,8 +134,49 @@ export function StatusBadge({ status, kind = "email", label, title, className = 
   );
 }
 
-/** Broadcast badge: paused with an auto/hard_stop/health/no_events pause gets a danger label. */
-export function BroadcastBadge({ state, pauseKind, title }: { state: string; pauseKind?: string | null; title?: string }) {
+/** Re-renders every `ms` while mounted. */
+export function useNowTick(ms = 1000): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => { const t = setInterval(() => setNow(Date.now()), ms); return () => clearInterval(t); }, [ms]);
+  return now;
+}
+
+/** "14h 32m", "32m 10s", "45s", "2d 3h". */
+export function fmtLeft(ms: number): string {
+  const s = Math.max(0, Math.round(ms / 1000));
+  const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60), sec = s % 60;
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${String(m).padStart(2, "0")}m`;
+  if (m > 0) return `${m}m ${String(sec).padStart(2, "0")}s`;
+  return `${sec}s`;
+}
+
+/** Live countdown to an ISO time, in mono. Renders null once it has passed. */
+export function Countdown({ at, prefix = "in ", suffix = "" }: { at: string | null | undefined; prefix?: string; suffix?: string }) {
+  const now = useNowTick();
+  const t = at ? new Date(at).getTime() : NaN;
+  if (Number.isNaN(t) || t <= now) return null;
+  return <span className="whitespace-nowrap">{prefix}<span className="mono tabular-nums">{fmtLeft(t - now)}</span>{suffix}</span>;
+}
+
+/** Running but parked until a later batch (send window, ramp day gap): a clock and a live countdown. */
+function WaitingBadge({ at, started, title }: { at: number; started: boolean; title?: string }) {
+  const now = useNowTick();
+  if (at - now <= 0) return <StatusBadge status="running" kind="broadcast" title={title} />;
+  const when = new Date(at).toLocaleString(undefined, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+  return (
+    <span className="badge" style={{ color: "var(--fg-2)" }} title={title ?? `Waiting for the send window or the next ramp day. Next batch ${when}.`}>
+      <span className="badge-mark"><Clock size={12} weight="bold" style={{ color: "var(--muted)" }} aria-hidden /></span>
+      {started ? "Next batch in" : "Starts in"} <span className="mono tabular-nums">{fmtLeft(at - now)}</span>
+    </span>
+  );
+}
+
+/** Broadcast badge: paused with an auto/hard_stop/health/no_events pause gets a danger label.
+ *  Running with a next batch more than a minute away shows a countdown instead of "Sending". */
+export function BroadcastBadge({ state, pauseKind, title, nextAt, started = false }: { state: string; pauseKind?: string | null; title?: string; nextAt?: string | null; started?: boolean }) {
+  const next = nextAt ? new Date(nextAt).getTime() : NaN;
+  if (state === "running" && !Number.isNaN(next) && next - Date.now() > 60_000) return <WaitingBadge at={next} started={started} title={title} />;
   if (state === "paused" && pauseKind && pauseKind !== "manual") {
     return (
       <span className="badge" style={{ color: "var(--danger)" }} title={title}>

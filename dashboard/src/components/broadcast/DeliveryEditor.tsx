@@ -160,14 +160,17 @@ const fmtH = (h: number) => (h < 1 ? `${Math.max(1, Math.round(h * 60))} min` : 
 
 /* ---------- safety ---------- */
 
-/** Preset and its one-line sentence. Pause rules and custom rates live in DeliveryAdvanced. */
-export function SafetyEditor({ safety, onChange, onCustom, disabled }: {
+const fmtPct = (r: number) => `${Number((r * 100).toFixed(3))}%`;
+
+/** Preset, its one-line sentence and the first-event pauses (visible: they decide whether a bad list stops early). Custom rates live in DeliveryAdvanced. */
+export function SafetyEditor({ safety, onChange, onCustom, disabled, compact }: {
   safety: BroadcastSafety; onChange: (s: BroadcastSafety) => void; /** Picking "Custom" has nothing to show here; the caller opens its Advanced section. */ onCustom?: () => void; disabled?: boolean;
+  /** One short line instead of the full sentence (the exact rates sit in Advanced). */ compact?: boolean;
 }) {
   const small = smallListLine(safety);
   return (
     <div className="grid gap-3">
-      <Field label="Safety">
+      <Field label={compact ? undefined : "Safety"}>
         <Segmented<SafetyPreset>
           label="Safety preset" value={safety.preset === "custom" ? ("custom" as SafetyPreset) : safety.preset}
           onChange={(v) => { if (disabled) return; if (v === "custom") { onCustom?.(); return; } onChange({ ...safety, preset: v, ...SAFETY_PRESETS[v] }); }}
@@ -177,8 +180,20 @@ export function SafetyEditor({ safety, onChange, onCustom, disabled }: {
           ]}
         />
       </Field>
-      <p className="text-[12.5px] text-muted leading-[1.55] max-w-[64ch]"><Sentence parts={safetySentence(safety)} /></p>
-      {small && <p className="text-[12px] text-faint leading-[1.55] max-w-[64ch]"><Sentence parts={small} /></p>}
+      {compact ? (
+        <p className="text-[12.5px] text-muted">Auto-pauses above <Num>{fmtPct(safety.max_bounce_rate)}</Num> bounces or <Num>{fmtPct(safety.max_complaint_rate)}</Num> complaints.</p>
+      ) : <p className="text-[12.5px] text-muted leading-[1.55] max-w-[64ch]"><Sentence parts={safetySentence(safety)} /></p>}
+      {!compact && small && <p className="text-[12px] text-faint leading-[1.55] max-w-[64ch]"><Sentence parts={small} /></p>}
+      <div className="grid gap-[10px] pt-1">
+        <PauseRule
+          checked={safety.pause_on_bounce} disabled={disabled} onChange={(v) => !disabled && onChange({ ...safety, pause_on_bounce: v })}
+          title="Pause on first bounce" note="Once. After you resume, only the rate limits pause it."
+        />
+        <PauseRule
+          checked={safety.pause_on_complaint} disabled={disabled} onChange={(v) => !disabled && onChange({ ...safety, pause_on_complaint: v })}
+          title="Pause on first complaint" note={<>Day <Num>1</Num> only.</>}
+        />
+      </div>
     </div>
   );
 }
@@ -193,18 +208,18 @@ export function advancedSummary(form: DeliveryForm, showGap: boolean): string {
   const parts: string[] = [];
   if (showGap && dayGapValid(form.dayGap)) parts.push(form.dayGap === 0 ? "no gap" : `${gapLabel(form.dayGap)} gap`);
   parts.push(pacingValid(form.pacing) ? `1 every ${form.pacing} s` : "pacing invalid");
-  const on = [form.safety.pause_on_bounce && "bounce", form.safety.pause_on_complaint && "complaint"].filter(Boolean);
-  parts.push(on.length ? `pauses on first ${on.join(" or ")}` : "no first-event pause");
   if (form.safety.preset === "custom") parts.push("custom rates");
   return parts.join(" · ");
 }
 
-/** One disclosure for the fields most people never touch: day gap (gradual), pacing, first-event pauses, custom rates. */
-export function DeliveryAdvanced({ form, set, open, onOpenChange, showGap = true, disabled }: {
+/** One disclosure for the fields most people never touch: day gap (gradual), pacing, custom rates. */
+export function DeliveryAdvanced({ form, set, open, onOpenChange, showGap = true, disabled, lead, leadSummary, leadInvalid }: {
   form: DeliveryForm; set: SetForm; open: boolean; onOpenChange: (v: boolean) => void; showGap?: boolean; disabled?: boolean;
+  /** Fields the caller moves in here (the send window), shown first; leadSummary joins the collapsed line. */
+  lead?: ReactNode; leadSummary?: string; leadInvalid?: boolean;
 }) {
   const safety = form.safety;
-  const invalid = advancedInvalid(form, showGap);
+  const invalid = advancedInvalid(form, showGap) || !!leadInvalid;
   // An invalid field must never sit hidden behind a closed row.
   useEffect(() => { if (invalid && !open) onOpenChange(true); }, [invalid]); // eslint-disable-line react-hooks/exhaustive-deps
   const setNum = (k: "max_bounce_rate" | "max_complaint_rate", pctText: string) => {
@@ -220,23 +235,14 @@ export function DeliveryAdvanced({ form, set, open, onOpenChange, showGap = true
       >
         {open ? <CaretDown size={11} className="flex-none" /> : <CaretRight size={11} className="flex-none" />}
         <span className="font-medium flex-none">Advanced</span>
-        {!open && <span className="mono text-[12px] text-faint truncate min-w-0">{advancedSummary(form, showGap)}</span>}
+        {!open && <span className="mono text-[12px] text-faint truncate min-w-0">{[leadSummary, advancedSummary(form, showGap)].filter(Boolean).join(" · ")}</span>}
         {!open && invalid && <Warning size={12} weight="bold" className="text-danger flex-none" />}
       </button>
       {open && (
         <div id="delivery-advanced" className="grid gap-4 pt-1 pb-1">
+          {lead}
           {showGap && <DayGapField value={form.dayGap} onChange={(dayGap) => set({ dayGap })} disabled={disabled} />}
           <PacingField form={form} set={set} disabled={disabled} id="pacing-adv" />
-          <div className="grid gap-[10px]">
-            <PauseRule
-              checked={safety.pause_on_bounce} disabled={disabled} onChange={(v) => change({ ...safety, pause_on_bounce: v })}
-              title="Pause on first bounce" note="Once: after you resume, only the rate limit and the hard stop pause."
-            />
-            <PauseRule
-              checked={safety.pause_on_complaint} disabled={disabled} onChange={(v) => change({ ...safety, pause_on_complaint: v })}
-              title="Pause on first complaint" note={<>Day <Num>1</Num> only.</>}
-            />
-          </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label="Max bounce rate" hint="% of settled">
               <Input mono inputMode="decimal" disabled={disabled} defaultValue={String(Number((safety.max_bounce_rate * 100).toFixed(3)))} key={`b${safety.max_bounce_rate}`} onBlur={(e) => setNum("max_bounce_rate", e.target.value)} />
@@ -269,11 +275,11 @@ export function PauseRule({ checked, onChange, disabled, title, note }: { checke
 
 /* ---------- ramp projection ---------- */
 
-export function RampProjectionView({ projection, schedule, headline }: { projection: RampProjection; schedule?: ScheduleItem[] | null; headline?: ReactNode }) {
+export function RampProjectionView({ projection, schedule, headline, showDays = true }: { projection: RampProjection; schedule?: ScheduleItem[] | null; headline?: ReactNode; /** The "D1 40 · D2 80" line; the chart already labels each bar. */ showDays?: boolean }) {
   return (
     <div className="min-w-0">
       <RampChart projection={projection} headline={headline} />
-      {projection.days.length > 0 && <p className="mono text-[12px] text-muted mt-3 break-words">{daysLine(projection, schedule)}</p>}
+      {showDays && projection.days.length > 0 && <p className="mono text-[12px] text-muted mt-3 break-words">{daysLine(projection, schedule)}</p>}
     </div>
   );
 }

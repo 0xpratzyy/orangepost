@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { ArrowRight, Check, Key, PaperPlaneTilt, Pulse } from "@phosphor-icons/react";
 import {
   broadcastsApi, domainsApi, emailsApi, statsApi, useApi,
@@ -48,18 +48,6 @@ function localHealth(series: Totals[]): HealthStats {
   return { level, bounce_rate_7d: b, complaint_rate_7d: c, sent_7d: sent, delivered_7d: delivered, thresholds: {}, history: [] };
 }
 
-function useNow(ms = 5000) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => { const t = window.setInterval(() => setNow(Date.now()), ms); return () => window.clearInterval(t); }, [ms]);
-  return now;
-}
-
-function ago(ts: number | undefined, now: number): ReactNode {
-  if (!ts) return null;
-  const s = Math.max(0, Math.round((now - ts) / 1000));
-  const v = s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`;
-  return <>Updated <Num>{v}</Num> ago</>;
-}
 
 /** Rate change in percentage points ("▲ 0.3 pts"). Lower is better for bounce/complaint. */
 function PtsDelta({ cur, prev, lowerIsBetter, digits = 1 }: { cur: number | null; prev: number | null; lowerIsBetter?: boolean; digits?: number }) {
@@ -80,7 +68,6 @@ export function Overview() {
   });
   const setRange = (r: Range) => { setRangeState(r); try { localStorage.setItem(RANGE_KEY, r); } catch { /* storage unavailable */ } };
   const span = SPAN[range];
-  const now = useNow();
   const [testOpen, setTestOpen] = useState(false);
   const base = usePublicBase();
 
@@ -103,7 +90,6 @@ export function Overview() {
 
   const hs: HealthStats | undefined = health.data ?? (week.data ? localHealth(week.data.series) : undefined);
   const level: HealthLevel | undefined = hs?.level;
-  const left = (setup.data?.checks ?? []).filter((c) => !c.optional && !c.ok).length;
   const neverSent = recent.data != null && recent.data.data.length === 0;
   const paused = (bcasts.data?.data ?? []).filter((b) => b.outbox?.state === "paused");
   const autoPaused = paused.filter((b) => b.outbox?.pause?.kind && b.outbox.pause.kind !== "manual");
@@ -120,15 +106,10 @@ export function Overview() {
       <PageHeader
         title="Overview"
         sub="Delivery and reputation across every domain."
-        meta={stats.updated ? ago(stats.updated, now) : undefined}
         actions={
           <>
-            {left > 0 && (
-              <Button size="sm" to="/setup" icon={<Dot tone="warn" />}>
-                <Num value={left} /> setup {left === 1 ? "step" : "steps"} left <ArrowRight size={12} />
-              </Button>
-            )}
-            {level && <HealthPill level={level} />}
+            {/* Setup progress lives in the sidebar; a non-healthy level gets the callout below instead of a pill. */}
+            {(level === "healthy" || level === "insufficient") && <HealthPill level={level} />}
             <Segmented label="Range" options={RANGES} value={range} onChange={setRange} />
             <ApiButton requests={requests} title="Overview API" />
           </>
@@ -406,7 +387,7 @@ function BroadcastRow({ b }: { b: BroadcastListItem }) {
     <a href={href(`/broadcasts/${b.id}`)} className="block py-[10px] border-b border-line hover:bg-hover transition-colors -mx-1 px-1">
       <div className="flex items-center justify-between gap-3 min-w-0">
         <span className="text-[13px] font-medium truncate">{b.name || "Untitled"}</span>
-        <BroadcastBadge state={o?.state ?? "running"} pauseKind={o?.pause?.kind} />
+        <BroadcastBadge state={o?.state ?? "running"} pauseKind={o?.pause?.kind} nextAt={o?.next_batch_at} started={sent > 0} />
       </div>
       <Progress className="mt-2" value={sent} max={total || 1} tone={isPaused ? (auto ? "danger" : "warn") : "accent"} live={o?.state === "running"} label={`${sent} of ${total} sent`} />
       <div className="mt-[6px] flex items-center justify-between gap-3 text-[12px]">

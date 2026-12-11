@@ -76,6 +76,7 @@ export default function Audience({ tab: tabProp, id }: { tab?: string; id?: stri
               { id: "segments", label: "Segments", to: "/audience/segments", count: counts.segments },
               { id: "topics", label: "Topics", to: "/audience/topics", count: counts.topics },
               { id: "properties", label: "Properties", to: "/audience/properties", count: counts.properties },
+              { id: "suppressions", label: "Suppressions", to: "/suppressions" },
             ]}
           />
         }

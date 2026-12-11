@@ -153,7 +153,8 @@ function buildWarmDays(w: DomainWarmup, span: number): WarmDay[] {
   }
   // project future caps while the warmup is running
   if (w.cap_today != null) {
-    let cap = w.cap_today, day = w.day, date = today, ahead = 0;
+    // Continue numbering from the last bar shown: history counts calendar days even when a gated day didn't grow the cap.
+    let cap = w.cap_today, day = Math.max(w.day, ...out.map((d) => d.day)), date = today, ahead = 0;
     while (out.length < span && cap < w.max_cap && ahead < 4) {
       ahead += 1;
       cap = Math.min(w.max_cap, Math.round(cap * w.growth));
@@ -503,7 +504,6 @@ export function DomainDetail({ id }: { id: string; name?: string }) {
       <div className="pad">
         <MetaGrid
           items={[
-            { label: "Status", value: <StatusBadge status={status} kind="domain" /> },
             { label: "First seen", value: d?.created_at ? <Time value={d.created_at} absolute /> : <span className="text-faint">—</span> },
             { label: "Last sent", value: <Time value={outbox?.last_sent_at ?? row?.last_sent_at} /> },
             vol30 != null

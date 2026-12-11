@@ -6,6 +6,9 @@ import "./styles.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
+import { applyTheme } from "./theme";
+
+applyTheme();
 
 /* Fonts: preload the latin files (kills the Menlo → Geist Mono swap) and register them through the
    FontFace API with a plain "woff2" format, so a browser that ignores fontsource's

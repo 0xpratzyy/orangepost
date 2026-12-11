@@ -209,7 +209,7 @@ export interface BroadcastListItem {
   id: string; object?: "broadcast"; name: string; audience_id: string; segment_id: string; segment_ids?: string[]; status: BroadcastStatus;
   created_at: string; scheduled_at: string | null; sent_at: string | null; topic_id: string | null;
   subject?: string; from?: string;
-  outbox?: { state: BroadcastState; counts: BroadcastCounts; pause?: BroadcastOutbox["pause"]; rates?: BroadcastOutbox["rates"]; ramp?: BroadcastOutbox["ramp"]; created_via?: "api" | "dashboard" };
+  outbox?: { state: BroadcastState; counts: BroadcastCounts; next_batch_at?: string | null; pause?: BroadcastOutbox["pause"]; rates?: BroadcastOutbox["rates"]; ramp?: BroadcastOutbox["ramp"]; created_via?: "api" | "dashboard" };
 }
 /** day_gap_hours: minimum hours between ramp days (0-48); a warmup with only this field keeps the ramp. */
 export interface WarmupInput { mode: RampMode; start?: number; multiplier?: number; schedule?: (number | "rest")[]; daily_cap?: number; day_gap_hours?: number }

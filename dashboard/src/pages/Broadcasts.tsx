@@ -6,7 +6,7 @@ import {
 } from "../api";
 import { navigate } from "../router";
 import {
-  BroadcastBadge, Button, DataTable, Empty, FilterSelect, GhostRows, MergeText, Num, PageHeader, Progress, SearchInput, SortMenu, Tabs, Time, Toolbar,
+  BroadcastBadge, Button, Countdown, DataTable, Empty, FilterSelect, GhostRows, MergeText, Num, PageHeader, Progress, SearchInput, SortMenu, Tabs, Time, Toolbar,
   TypedConfirm, overlayOpen, useAction, useQueryParam, type Col, type SortState,
 } from "../ui";
 import { fmtClock, pctStr, statPct } from "../components/broadcast/delivery";
@@ -118,11 +118,11 @@ export default function Broadcasts() {
           <div className="dt-primary truncate">{b.name || "Untitled"}</div>
           <div className="dt-sub truncate hidden md:block">{b.subject ? <MergeText text={b.subject} /> : <span className="text-faint">No subject</span>}</div>
           {/* narrow: status folds under the name so the name keeps the width */}
-          <div className="md:hidden mt-[2px]"><BroadcastBadge state={stateOf(b)} pauseKind={b.outbox?.pause?.kind} /></div>
+          <div className="md:hidden mt-[2px]"><BroadcastBadge state={stateOf(b)} pauseKind={b.outbox?.pause?.kind} nextAt={b.outbox?.next_batch_at} started={(b.outbox?.counts?.sent ?? 0) > 0} /></div>
         </div>
       ),
     },
-    { id: "status", head: "Status", w: "112px", hideBelow: "md", cell: (b) => <BroadcastBadge state={stateOf(b)} pauseKind={b.outbox?.pause?.kind} title={b.outbox?.pause?.reason ?? undefined} /> },
+    { id: "status", head: "Status", w: "168px", hideBelow: "md", cell: (b) => <BroadcastBadge state={stateOf(b)} pauseKind={b.outbox?.pause?.kind} title={b.outbox?.pause?.reason ?? undefined} nextAt={b.outbox?.next_batch_at} started={(b.outbox?.counts?.sent ?? 0) > 0} /> },
     { id: "segment", head: "Segment", w: "minmax(0, 1fr)", hideBelow: "lg", cell: (b) => {
       const ids = b.segment_ids?.length ? b.segment_ids : [b.segment_id || b.audience_id];
       const names = ids.map((id) => segName.get(id)).filter(Boolean);
@@ -240,14 +240,14 @@ function ActiveRow({ b, segment, onChange }: { b: Row; segment?: string; onChang
   if (c) facts.push(<><Num className="text-fg-2">{c.sent.toLocaleString("en-US")}</Num> / <Num>{c.total.toLocaleString("en-US")}</Num> sent</>);
   if (o?.ramp && o.ramp.mode !== "none") facts.push(<>day <Num>{o.ramp.day}</Num>{o.ramp.days_total ? <> of <Num>{o.ramp.days_total}</Num></> : null}</>);
   if (o?.rates) facts.push(<>bounce <Num>{o.rates.bounce != null ? pctStr(o.rates.bounce) : "—"}</Num></>);
-  if (!paused && next && !Number.isNaN(next.getTime())) facts.push(<>next batch <Num>{fmtClock(next, o?.window?.tz)}</Num></>);
+  if (!paused && next && !Number.isNaN(next.getTime())) facts.push(<>next batch <Num>{fmtClock(next, o?.window?.tz)}</Num> <Countdown at={o?.next_batch_at} prefix="(in " suffix=")" /></>);
 
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-4 gap-y-2 items-center py-3 border-b border-line">
       <a href={`#/broadcasts/${b.id}`} className="min-w-0 group">
         <div className="flex items-center gap-x-3 gap-y-1 flex-wrap min-w-0">
           <span className="text-[14px] font-semibold text-fg truncate group-hover:text-fg max-w-full">{b.name || "Untitled"}</span>
-          <BroadcastBadge state={state} pauseKind={kind} />
+          <BroadcastBadge state={state} pauseKind={kind} nextAt={o?.next_batch_at} started={(c?.sent ?? 0) > 0} />
           {segment && <span className="text-[12px] text-muted truncate">{segment}</span>}
         </div>
       </a>

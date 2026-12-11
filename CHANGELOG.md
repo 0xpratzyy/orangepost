@@ -14,6 +14,10 @@
 - Optional daily digest and pause alert emails.
 - Webhooks: event history, replay and signing-secret rotation.
 - Dashboard: onboarding flow, Settings, Logs, Usage, Received mail, command palette.
+- Dashboard: light and dark themes (sidebar toggle, or System / Light / Dark in Settings, General). Dark stays the default.
+- Broadcast composer in two steps: Write (subject, preview text, body) then Send (audience, sender, timing, safety, advanced).
+- Broadcasts waiting for a send window or the next ramp day show a live countdown ("Starts in 14h 32m") instead of "Sending".
+- Simpler sidebar: Suppressions moved under Audience, Settings at the bottom.
 - Attachment fetching hardened: https only, public hosts, redirect checks, size and time limits.
 - Migrations 0011 to 0014 (send reliability, request logs, inbound, assets). Run `npm run deploy`, which migrates before deploying.
 - Domain onboarding from the dashboard (optional): connect a Cloudflare API token (`CF_API_TOKEN` secret or Settings, Advanced) and Add domain enables Email Sending, checks DNS, subscribes the `outbox-events` queue to `message.*` events and registers the domain, step by step and safe to retry. New `POST /domains/onboard`; `POST /domains` is unchanged. Without a token it shows `npm run setup -- --domain <name>`.

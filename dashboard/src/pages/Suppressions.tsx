@@ -114,6 +114,7 @@ export default function Suppressions() {
     <>
       <PageHeader
         title="Suppressions"
+        back={{ to: "/audience", label: "Audience" }}
         sub="Addresses Outbox will not send to. Hard bounces and complaints are added automatically."
         actions={
           <>

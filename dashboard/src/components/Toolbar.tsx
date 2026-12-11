@@ -237,7 +237,7 @@ function RangePicker({ value, onChange, onDone, allowClear, emptyLabel }: {
                 className="mono text-[12px] h-[30px] transition-colors disabled:opacity-30"
                 style={{
                   background: end ? "var(--fg)" : mid ? "var(--active)" : undefined,
-                  color: end ? "#0f0f11" : d === today ? "var(--fg)" : "var(--fg-2)",
+                  color: end ? "var(--bg)" : d === today ? "var(--fg)" : "var(--fg-2)",
                   borderRadius: end ? 6 : 0,
                   fontWeight: d === today ? 600 : undefined,
                 }}

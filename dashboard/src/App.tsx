@@ -1,25 +1,23 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
-  ArrowSquareOut, BookOpen, CaretDoubleLeft, Copy, DotsThreeVertical, Globe, List as ListIcon, ListChecks, MagnifyingGlass, SignOut, X,
+  ArrowSquareOut, BookOpen, CaretDoubleLeft, GearSix, Moon, Sun, List as ListIcon, ListChecks, MagnifyingGlass, SignOut, X,
 } from "@phosphor-icons/react";
 import {
   broadcastsApi, settingsApi, signOut, useApi, useAuth,
-  type BroadcastListItem, type Domain, type List, type SetupStatus, type Stats, type Webhook,
+  type BroadcastListItem, type List, type SetupStatus, type Stats, type Webhook,
 } from "./api";
-import { parseTime, rel } from "./format";
 import { href, navigate, useRoute } from "./router";
 import { CommandPalette, NAV, pushRecent } from "./CommandPalette";
 import { BrandMark, BrandTile } from "./components/Brand";
-import { Menu } from "./components/Menu";
 import { Skeleton, ErrorState, OfflineBand } from "./components/Feedback";
 import { Toaster } from "./components/Toast";
 import { overlayOpen } from "./components/Overlay";
 import { replaceRoute } from "./components/query";
-import { healthColor } from "./components/Status";
 import { PageHeader } from "./components/Layout";
 import { Button } from "./components/Button";
 
 import Login from "./Login";
+import { useTheme } from "./theme";
 
 /* Pages are code-split. Page modules may export either `default` or a named component; take whichever exists.
  * To add a page: add `Name: lazyPage(() => import("./pages/Name"), "Name")` below and a case in useRouteElement().
@@ -74,8 +72,6 @@ function PageFallback() {
 
 const REPO = "https://github.com/0xpratzyy/outbox";
 const RAIL_KEY = "outbox.rail";
-const DAY = 86400e3;
-const MAX_DOMAINS = 5;
 
 export function App() {
   const { token } = useAuth();
@@ -190,12 +186,23 @@ function NewBroadcast() {
  * shell
  * ===================================================================================== */
 
+function ThemeToggle({ rail }: { rail: boolean }) {
+  const [, theme, set] = useTheme();
+  const next = theme === "dark" ? "light" : "dark";
+  const label = next === "light" ? "Light mode" : "Dark mode";
+  return (
+    <button type="button" onClick={() => set(next)} className="nav-item" data-rail={rail || undefined} title={rail ? label : undefined} aria-label={`Switch to ${next} mode`}>
+      {next === "light" ? <Sun size={16} /> : <Moon size={16} />}{!rail && label}
+    </button>
+  );
+}
+
 function readRail() { try { return localStorage.getItem(RAIL_KEY) === "1"; } catch { return false; } }
 
 function Shell() {
   const { segs } = useRoute();
   const path = segs.join("/");
-  const active = segs[0] === "contacts" ? "audience" : segs[0] ?? "";
+  const active = segs[0] === "contacts" || segs[0] === "suppressions" ? "audience" : segs[0] ?? "";
   // The broadcast composer is a full-screen editor: no sidebar or mobile header behind it.
   // The welcome flow is full-screen too.
   const focus = (segs[0] === "broadcasts" && segs[2] === "edit") || segs[0] === "welcome";
@@ -321,7 +328,6 @@ function useShortcuts(togglePalette: () => void) {
 /* ---------- sidebar data ---------- */
 
 function useShellData() {
-  const domains = useApi<List<Domain>>("/domains", 60000);
   const hooks = useApi<{ data: Webhook[] }>("/webhooks", 60000);
   const day = useApi<Stats>("/stats?days=1", 60000);
   const live = useApi<List<BroadcastListItem>>("/broadcasts?state=running,paused", 30000);
@@ -335,17 +341,16 @@ function useShellData() {
   const paused = liveRows.filter((b) => b.outbox?.state === "paused").length;
   const required = (setup.data?.checks ?? []).filter((c) => !c.optional);
   const setupDone = required.filter((c) => c.ok).length;
-  return { domains, webhookFails, emailFails, running, paused, setupDone, setupTotal: required.length };
+  return { webhookFails, emailFails, running, paused, setupDone, setupTotal: required.length };
 }
 type ShellData = ReturnType<typeof useShellData>;
 
 /* ---------- sidebar ---------- */
 
+// Suppressions sit under Audience (a tab there), Settings at the bottom. Everything stays in ⌘K.
 const GROUPS: { label: string | null; keys: string[] }[] = [
-  { label: null, keys: [""] },
-  { label: "Send", keys: ["emails", "broadcasts", "templates"] },
-  { label: "Audience", keys: ["audience", "suppressions"] },
-  { label: "Infrastructure", keys: ["domains", "webhooks", "api-keys", "logs", "usage", "settings"] },
+  { label: null, keys: ["", "emails", "broadcasts", "templates", "audience", "domains"] },
+  { label: "Developers", keys: ["api-keys", "webhooks", "logs", "usage"] },
 ];
 
 function SidebarBody({ rail, active, data, onSearch }: { rail: boolean; active: string; data: ShellData; onSearch: () => void }) {
@@ -397,8 +402,6 @@ function SidebarBody({ rail, active, data, onSearch }: { rail: boolean; active: 
         ))}
       </nav>
 
-      <DomainList rail={rail} domains={data.domains} />
-
       <div className="mt-auto pt-6 flex flex-col gap-[1px]">
         {data.setupTotal > 0 && data.setupDone < data.setupTotal && (
           <a href={href("/setup")} className="nav-item" data-rail={rail || undefined} aria-current={active === "setup" ? "page" : undefined} title={rail ? `Setup ${data.setupDone}/${data.setupTotal}` : undefined}>
@@ -410,6 +413,10 @@ function SidebarBody({ rail, active, data, onSearch }: { rail: boolean; active: 
         {(data.setupTotal === 0 || data.setupDone >= data.setupTotal) && active === "setup" && (
           <a href={href("/setup")} className="nav-item" data-rail={rail || undefined} aria-current="page" title={rail ? "Setup" : undefined}><ListChecks size={16} />{!rail && "Setup"}</a>
         )}
+        <a href={href("/settings")} className="nav-item" data-rail={rail || undefined} aria-current={active === "settings" ? "page" : undefined} title={rail ? "Settings" : undefined}>
+          <GearSix size={16} />{!rail && "Settings"}
+        </a>
+        <ThemeToggle rail={rail} />
         <a href={`${REPO}#readme`} target="_blank" rel="noreferrer" className="nav-item" data-rail={rail || undefined} title={rail ? "Docs" : undefined}>
           <BookOpen size={16} />
           {!rail && <><span className="flex-1">Docs</span><ArrowSquareOut size={12} className="text-faint" /></>}
@@ -417,92 +424,8 @@ function SidebarBody({ rail, active, data, onSearch }: { rail: boolean; active: 
         <button type="button" onClick={() => signOut()} className="nav-item" data-rail={rail || undefined} title={rail ? "Sign out" : undefined}>
           <SignOut size={16} />{!rail && "Sign out"}
         </button>
-        {!rail && (
-          <a href={REPO} target="_blank" rel="noreferrer" className="px-[10px] pt-2 text-[11px] text-faint hover:text-muted transition-colors truncate">
-            github.com/0xpratzyy/outbox · MIT
-          </a>
-        )}
       </div>
     </div>
   );
 }
 
-/* ---------- domain health list ---------- */
-
-function domainDot(d: Domain): { color: string; tip: string; ring?: boolean } {
-  if (d.outbox?.health) {
-    const h = d.outbox.health;
-    // "insufficient" (sending, too little to grade) is a hollow ring so it never reads like "quiet" (filled ghost square).
-    return { color: h === "insufficient" ? "var(--muted)" : healthColor(h), ring: h === "insufficient", tip: h === "quiet" ? "no sends in 7 days" : h === "insufficient" ? "not enough volume to grade" : h };
-  }
-  // Legacy shape (no health yet): grey when quiet, neutral when it has sent recently. Never the accent for unknown health.
-  const at = parseTime(d.last_sent_at);
-  return at && Date.now() - at.getTime() < 7 * DAY ? { color: "var(--muted)", tip: "sending, health not graded yet" } : { color: "var(--ghost)", tip: "no sends in 7 days" };
-}
-
-const dotStyle = (s: { color: string; ring?: boolean }) =>
-  s.ring ? { background: "transparent", boxShadow: `inset 0 0 0 1.5px ${s.color}`, borderRadius: 999 } : { background: s.color };
-
-function DomainList({ rail, domains }: { rail: boolean; domains: ReturnType<typeof useApi<List<Domain>>> }) {
-  const rows = domains.data?.data ?? [];
-  const tip = (d: Domain) => `${d.name} · ${domainDot(d).tip} · last sent ${rel(d.outbox?.last_sent_at ?? d.last_sent_at)}`;
-
-  let content: ReactNode;
-  if (domains.loading) {
-    content = <div className="flex flex-col gap-3 px-[10px] pt-2" aria-busy="true" aria-label="Loading domains">{[0, 1].map((i) => <Skeleton key={i} h={10} w={`${70 - i * 18}%`} i={i} />)}</div>;
-  } else if (domains.error && !domains.data) {
-    content = rail ? null : <p className="px-[10px] text-[12px] text-faint">Couldn't load domains.</p>;
-  } else if (rows.length === 0) {
-    content = rail ? null : (
-      <div className="px-[10px] text-[12px] text-muted leading-[1.5]">
-        No sending domains yet.
-        <a href={href("/setup")} className="link block mt-[2px]">Send a first email →</a>
-      </div>
-    );
-  } else if (rail) {
-    content = (
-      <div className="flex flex-col items-center gap-[10px] pt-1">
-        {rows.slice(0, MAX_DOMAINS).map((d) => (
-          <a key={d.name} href={href(`/domains/${encodeURIComponent(d.name)}`)} title={tip(d)} aria-label={tip(d)} className="dom-dot" style={dotStyle(domainDot(d))} />
-        ))}
-      </div>
-    );
-  } else {
-    content = (
-      <ul className="flex flex-col gap-[1px]">
-        {rows.slice(0, MAX_DOMAINS).map((d) => (
-          <li key={d.name} className="dom-row">
-            <a href={href(`/domains/${encodeURIComponent(d.name)}`)} className="flex items-center gap-[10px] flex-1 min-w-0 h-full text-[13px] text-fg-2 hover:text-fg transition-colors" title={tip(d)}>
-              <span className="w-4 flex-none grid place-items-center"><span className="dom-dot" style={dotStyle(domainDot(d))} /></span>
-              <span className="truncate">{d.name}</span>
-              {d.outbox?.warmup_day != null && <span className="mono text-[11px] text-muted ml-auto" title={`Warmup day ${d.outbox.warmup_day}`}>D{d.outbox.warmup_day}</span>}
-            </a>
-            <span className="dom-menu">
-              <Menu
-                label={`${d.name} actions`} align="right" width={180}
-                triggerClass="icon-btn !w-[24px] !h-[24px]"
-                trigger={<DotsThreeVertical size={14} weight="bold" />}
-                items={[
-                  { label: "View domain", icon: <Globe size={13} />, onSelect: () => navigate(`/domains/${encodeURIComponent(d.name)}`) },
-                  { label: "Search emails", icon: <MagnifyingGlass size={13} />, onSelect: () => navigate(`/emails?domain=${encodeURIComponent(d.name)}`) },
-                  { label: "Copy", icon: <Copy size={13} />, onSelect: () => { navigator.clipboard?.writeText(d.name).catch(() => {}); } },
-                ]}
-              />
-            </span>
-          </li>
-        ))}
-        {rows.length > MAX_DOMAINS && (
-          <li><a href={href("/domains")} className="block px-[10px] py-[6px] text-[12px] text-muted hover:text-fg transition-colors">View all <span className="mono">{rows.length}</span></a></li>
-        )}
-      </ul>
-    );
-  }
-
-  if (rail && !content) return null;
-  return (
-    <section aria-label="Domains" className="mt-1">
-      {rail ? <div className="h-px bg-line my-3 mx-2" /> : <div className="side-label">Domains</div>}
-      {content}
-    </section>
-  );
-}

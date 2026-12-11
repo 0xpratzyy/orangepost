@@ -90,7 +90,7 @@ function tagSpans(tag: string, known: Set<string>, k: string): ReactNode[] {
     else {
       out.push(<span key={`${k}n${i}`} style={{ color: "var(--fg-2)" }}>{a[1]}</span>);
       if (a[2]) out.push(<span key={`${k}e${i}`} style={{ color: "var(--muted)" }}>{a[2]}</span>);
-      if (a[3]) out.push(...mergeSpans(a[3], known, `${k}v${i}`, "#d8d8dc"));
+      if (a[3]) out.push(...mergeSpans(a[3], known, `${k}v${i}`, "var(--tok-s)"));
     }
     last = at + a[0].length;
     i++;

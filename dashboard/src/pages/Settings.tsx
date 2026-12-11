@@ -4,6 +4,7 @@ import { settingsApi, useApi, type ApiError, type BroadcastDefaults, type Settin
 import { CloudflareConnection } from "../components/CloudflareConnection";
 import { DayGapField, PauseRule } from "../components/broadcast/DeliveryEditor";
 import { DEFAULT_DAY_GAP_HOURS, DEFAULT_WARMUP_PLAN, CUSTOM_PLAN_MAX_LIST, dayGapValid, parseScheduleText, planText } from "../components/broadcast/delivery";
+import { useTheme, type ThemePref } from "../theme";
 import {
   Button, ErrorState, Input, Num, PageHeader, Section, Segmented, Select, SettingRow, Skeleton, Tabs, Textarea, Toggle, useAction, useQueryParam,
 } from "../ui";
@@ -76,6 +77,18 @@ function TextSetting({ value, onCommit, multiline, placeholder, type = "text", m
       )}
       {err && <span className="field-error !mt-[6px]"><WarningCircle size={12} weight="bold" className="flex-none" />{err}</span>}
     </>
+  );
+}
+
+function AppearanceGroup() {
+  const [pref, , set] = useTheme();
+  return (
+    <Group title="Appearance">
+      <SettingRow title="Theme" description="Saved in this browser. System follows your OS setting.">
+        <Segmented<ThemePref> label="Theme" value={pref} onChange={set}
+          options={[{ id: "system", label: "System" }, { id: "light", label: "Light" }, { id: "dark", label: "Dark" }]} />
+      </SettingRow>
+    </Group>
   );
 }
 
@@ -318,6 +331,8 @@ export function Settings() {
               )}
             </Group>
           )}
+
+          {tab === "general" && <AppearanceGroup />}
 
           {tab === "broadcasts" && (
             <Group title="Broadcast defaults" sub="What a new broadcast starts with. Each one can change any of these in its Delivery section.">

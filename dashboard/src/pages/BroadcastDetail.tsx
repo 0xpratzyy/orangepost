@@ -10,7 +10,7 @@ import {
 } from "../api";
 import { navigate } from "../router";
 import {
-  BackLink, BroadcastBadge, Button, Callout, DataTable, ErrorLine, ErrorState, Field, MergeText, Menu, MetaGrid, Modal, NotFound, Num, PageHeader, RampChart,
+  BackLink, BroadcastBadge, Button, Countdown, Callout, DataTable, ErrorLine, ErrorState, Field, MergeText, Menu, MetaGrid, Modal, NotFound, Num, PageHeader, RampChart,
   SearchInput, Section, Select, Skeleton, StatStrip, StatusBadge, StatusChip, StatusTile, Tabs, Time, downloadCsv, replaceRoute, toast, useAction, useCursor,
   useQueryParam, type Col, type MetaItem, type StatItem, type Tone,
 } from "../ui";
@@ -174,7 +174,7 @@ function Detail({ b, reload, poll }: { b: Broadcast; reload: () => void; poll: n
         tile={<StatusTile tone={state === "paused" && o.pause.kind && o.pause.kind !== "manual" ? "danger" : TONE[state] ?? "neutral"} icon={<Icon size={18} />} />}
         eyebrow="Broadcast"
         title={b.name || "Untitled"}
-        chip={<StatusChip tone={state === "paused" && o.pause.kind && o.pause.kind !== "manual" ? "danger" : TONE[state] ?? "neutral"}><BroadcastBadge state={state} pauseKind={o.pause.kind} /></StatusChip>}
+        chip={<StatusChip tone={state === "paused" && o.pause.kind && o.pause.kind !== "manual" ? "danger" : TONE[state] ?? "neutral"}><BroadcastBadge state={state} pauseKind={o.pause.kind} nextAt={o.next_batch_at} started={o.counts.sent > 0} /></StatusChip>}
         sub={<>{b.subject ? <MergeText text={b.subject} /> : "No subject"}{segName ? <> · to {segName}</> : null}</>}
         actions={<><ApiButton title="Broadcast API" requests={[
           { method: "GET", path: `/broadcasts/${b.id}`, label: "Get this broadcast" },
@@ -306,8 +306,8 @@ function ProgressBlock({ b, ramp, completedAt }: { b: Broadcast; ramp?: RampProj
     const sameDay = n.toDateString() === new Date().toDateString();
     const batchDone = today && (today.sent ?? 0) >= today.planned;
     facts.push(batchDone
-      ? <>day <Num>{o.ramp.day + 1}</Num> starts <Num>{sameDay ? fmtClock(n, tz) : fmtWall(n, tz ?? "UTC")}</Num></>
-      : <>next send <Num>{sameDay ? fmtClock(n, tz) : fmtWall(n, tz ?? "UTC")}</Num></>);
+      ? <>day <Num>{o.ramp.day + 1}</Num> starts <Num>{sameDay ? fmtClock(n, tz) : fmtWall(n, tz ?? "UTC")}</Num> <Countdown at={o.next_batch_at} prefix="(in " suffix=")" /></>
+      : <>next send <Num>{sameDay ? fmtClock(n, tz) : fmtWall(n, tz ?? "UTC")}</Num> <Countdown at={o.next_batch_at} prefix="(in " suffix=")" /></>);
   }
   facts.push(<>pacing <Num>{o.pacing_seconds}s</Num></>);
   if (o.window) facts.push(<>window <Num>{o.window.start}-{o.window.end}</Num> {tzAbbr(o.window.tz)}</>);

@@ -17,7 +17,7 @@ import { ReviewDrawer } from "../components/broadcast/ReviewDrawer";
 import { SendTestPopover } from "../components/broadcast/SendTest";
 import { UNSUBSCRIBE_SNIPPET, byteSize, findUnknownMergeTags, formatHtml, hasUnsubscribeTag, htmlToText, type MergeVars } from "../components/broadcast/content";
 import {
-  GeneratedBanner, SelectedBlockStrip, SizeMeter, StylesDisclosure, VisualCanvas, VisualHint, appendUnsubscribe, htmlForDoc, useMedia,
+  GeneratedBanner, SelectedBlockStrip, SizeMeter, StylesDisclosure, VisualCanvas, appendUnsubscribe, htmlForDoc, useMedia,
 } from "../components/broadcast/VisualContent";
 import { emailHtmlFromDoc, emptyDoc, isDocEmpty, parseEmailDoc, type EmailDoc, type EmailEditorHandle, type EmailStyles, type SelectedBlock } from "../components/editor";
 import {
@@ -39,14 +39,14 @@ interface DraftState {
 }
 
 type ContentTab = "visual" | "html" | "text" | "template";
-type PaneTab = "details" | "content" | "delivery";
-const PANE_TABS: PaneTab[] = ["details", "content", "delivery"];
+/** Two steps: Write (subject, preview text, the email) then Send (who, from whom, when, safety). */
+type PaneTab = "write" | "send";
 /** Server preflight checks, by the tab that owns the fix. Ids not listed here show in the rail only. */
 const CHECK_TAB: Record<string, PaneTab> = {
-  from_domain: "details", no_recipients: "details", subject_caps: "details", health_suspended: "details",
-  empty_content: "content", unknown_merge_tags: "content", no_unsubscribe_tag: "content", no_postal_address: "content", no_text_part: "content",
-  html_size: "content", http_links: "content", shorteners: "content", image_only: "content",
-  now_on_new_domain: "delivery", events_flowing: "delivery", open_tracking_on: "delivery",
+  from_domain: "send", no_recipients: "send", subject_caps: "write", health_suspended: "send",
+  empty_content: "write", unknown_merge_tags: "write", no_unsubscribe_tag: "write", no_postal_address: "write",
+  html_size: "write", http_links: "write", shorteners: "write", image_only: "write",
+  now_on_new_domain: "send", events_flowing: "send", open_tracking_on: "send",
 };
 
 function draftFrom(b: Broadcast): DraftState {
@@ -120,7 +120,7 @@ export default function BroadcastComposer({ id }: { id: string }) {
 /** Hides the sidebar: a fixed layer matching the frame (inset 10px + radius 16 at ≥1280px). */
 function Takeover({ children }: { children: ReactNode }) {
   return (
-    <div className="fixed inset-0 xl:inset-[10px] z-[45] flex flex-col overflow-hidden xl:rounded-[16px] xl:border" style={{ background: "var(--bg)", borderColor: "rgba(255,255,255,.06)", boxShadow: "var(--shadow-frame)" }}>
+    <div className="fixed inset-0 xl:inset-[10px] z-[45] flex flex-col overflow-hidden xl:rounded-[16px] xl:border" style={{ background: "var(--bg)", borderColor: "rgba(var(--tint),.06)", boxShadow: "var(--shadow-frame)" }}>
       <OfflineBand />
       {children}
     </div>
@@ -377,16 +377,14 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
   /* ---------- tabs ---------- */
 
   const [tabQ, setTabQ] = useQueryParam("tab");
-  // Opens on Details for a fresh draft, on Content once the envelope and audience are filled in.
-  const defaultTab = useRef<PaneTab>(draft.from.trim() && draft.subject.trim() && draft.segment_ids.length ? "content" : "details");
-  const tab: PaneTab = PANE_TABS.includes(tabQ as PaneTab) ? (tabQ as PaneTab) : defaultTab.current;
+  // Always opens on Write (older links with ?tab=delivery land on Send).
+  const tab: PaneTab = tabQ === "send" || tabQ === "delivery" ? "send" : "write";
   const leftScroll = useRef<HTMLDivElement>(null);
-  const goTab = (t: PaneTab) => { setTabQ(t); leftScroll.current?.scrollTo({ top: 0 }); };
+  const goTab = (t: PaneTab) => { setTabQ(t === "write" ? null : t); leftScroll.current?.scrollTo({ top: 0 }); };
   const serverTab = (t: PaneTab) => (serverChecks ?? []).some((c) => c.severity !== "ok" && CHECK_TAB[c.id] === t);
   const issues: Record<PaneTab, boolean> = {
-    details: !draft.subject.trim() || !draft.from.trim() || !draft.segment_ids.length || serverTab("details"),
-    content: !hasUnsub || unknownTags.length > 0 || size > GMAIL_CLIP || serverTab("content"),
-    delivery: blockers.length > 0 || serverTab("delivery"),
+    write: !draft.subject.trim() || !hasUnsub || unknownTags.length > 0 || size > GMAIL_CLIP || serverTab("write"),
+    send: !draft.from.trim() || !draft.segment_ids.length || blockers.length > 0 || serverTab("send"),
   };
   const tabLabel = (t: string, issue: boolean) => (
     <span className="inline-flex items-center gap-[6px]">{t}{issue && <span className="inline-block w-[6px] h-[6px] rounded-full flex-none" style={{ background: "var(--warn)" }} role="img" aria-label="needs attention" />}</span>
@@ -444,7 +442,7 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
     return out;
   }, [vars]);
   const propKeyList = useMemo(() => propList.map((p) => p.key), [propList]);
-  const showCanvas = tab === "content" && contentTab === "visual" && pane === "edit";
+  const showCanvas = tab === "write" && contentTab === "visual" && pane === "edit";
   // Block positions go stale once the canvas unmounts (tab or pane switch); the editor re-reports on its next transaction.
   useEffect(() => { if (!showCanvas) setBlock(null); }, [showCanvas]);
   const canvas = (
@@ -551,49 +549,128 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
     : dirty ? <span className="text-muted">Unsaved…</span>
     : save.status === "saved" && save.at ? <SavedAgo at={save.at} /> : readOnly ? <span className="text-faint">Read-only</span> : null;
 
-  const nextBtn = (to: PaneTab, label: string) => (
-    <div className="mt-8 pt-4 border-t border-line flex justify-end">
-      <Button size="sm" variant="ghost" onClick={() => goTab(to)}>Next: {label} →</Button>
+  const settingsWarn = loadFail.settings && (
+    <Callout tone="warn" className="mb-4" actions={<Button size="sm" variant="ghost" onClick={loadFail.settings.reload}>Retry</Button>}>
+      Couldn't load your settings. Broadcast defaults and the postal address check are unavailable until they load.
+    </Callout>
+  );
+
+  /* ---------- step 1: write ---------- */
+
+  const previewable = contentTab === "visual" || contentTab === "html";
+  const showPreview = previewable && pane === "preview";
+  const contactSelect = (
+    <Select aria-label="Preview as" value={asContact} onChange={setAsContact} className="!w-auto max-w-[220px] !h-[28px] !text-[12.5px]">
+      <option value="">Sample contact</option>
+      {(previewContacts.data?.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.email}</option>)}
+    </Select>
+  );
+
+  const contentBody = (
+    <>
+      {contentTab === "visual" && (
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
+          {wide && visualDoc && <div className="sticky top-0 z-[5] bg-[var(--bg)]"><SelectedBlockStrip block={showCanvas ? block : null} styles={visualDoc.styles} handle={visual} readOnly={readOnly} /></div>}
+          <div className="min-w-0">{canvas}</div>
+          {visualDoc && <ContentLines size={size} hasUnsub={hasUnsub} unknownTags={unknownTags} onAddUnsub={addUnsubscribe} postal={!!settings?.postal_address} unsubLabel="Add footer" />}
+          {visualDoc && <StylesDisclosure styles={visualDoc.styles} onChange={setStyles} readOnly={readOnly} />}
+        </div>
+      )}
+      {contentTab === "html" && (
+        <>
+          {draft.editor_json ? (
+            <div className="flex items-center gap-3"><div className="flex-1 min-w-0"><GeneratedBanner onDetach={detach} readOnly={readOnly} /></div><span className="mb-2"><SizeMeter size={size} /></span></div>
+          ) : (
+            <div className="flex flex-wrap items-center gap-1 mb-2">
+              <MergeMenu properties={propList} onInsert={(t) => editor.current?.insert(t)} />
+              <Button size="sm" variant="ghost" icon={<LinkSimple size={14} />} onClick={() => editor.current?.insert(UNSUBSCRIBE_SNIPPET)}>Unsubscribe link</Button>
+              <Button size="sm" variant="ghost" icon={<MagicWand size={14} />} onClick={() => edit({ html: formatHtml(draftRef.current.html) })} disabled={!draft.html}>Format</Button>
+              <span className="flex-1" />
+              <SizeMeter size={size} />
+            </div>
+          )}
+          <HtmlEditor ref={editor} value={draft.html} onChange={(v) => edit({ html: v })} propertyKeys={propKeys} readOnly={readOnly || !!draft.editor_json} placeholder="<p>Hi {{{contact.first_name|there}}},</p>" />
+          <div className="mt-2"><ContentLines size={size} hasUnsub={hasUnsub} unknownTags={unknownTags} onAddUnsub={addUnsubscribe} postal={!!settings?.postal_address} unsubLabel={draft.editor_json ? "Add footer" : "Add link"} /></div>
+        </>
+      )}
+      {contentTab === "text" && (
+        <div className="grid gap-3">
+          <label className="inline-flex items-center gap-2 text-[13px] text-fg-2">
+            <Toggle checked={draft.text === null} onChange={(v) => edit({ text: v ? null : htmlToText(draftRef.current.html) })} label="Generate from HTML" />
+            Generate from HTML
+          </label>
+          {draft.text === null ? (
+            <pre className="m-0 mono text-[12.5px] leading-[20px] text-muted whitespace-pre-wrap break-words pl-3 border-l-2 border-line max-h-[420px] overflow-y-auto thin-scroll">
+              {preview.text || "Nothing yet. Write HTML first."}
+            </pre>
+          ) : (
+            <Textarea mono value={draft.text} onChange={(e) => edit({ text: e.target.value })} rows={14} aria-label="Plain-text part" />
+          )}
+        </div>
+      )}
+      {contentTab === "template" && (
+        <TemplatePicker templates={templates.data?.data} loading={templates.loading} value={draft.template_id} visual={!!draft.editor_json} onChoose={chooseTemplate} onClear={() => edit({ template_id: null })} />
+      )}
+    </>
+  );
+
+  const writeStep = (
+    <div className="max-w-[780px] mx-auto pt-6">
+      {settingsWarn}
+      <div className="border-b border-line pb-3">
+        <div className="relative">
+          <input
+            ref={subjectRef} aria-label="Subject" value={draft.subject} onChange={(e) => edit({ subject: e.target.value })} placeholder="Subject"
+            className="w-full bg-transparent border-0 outline-none text-[22px] leading-[30px] font-semibold text-fg placeholder:text-faint pr-[40px]"
+          />
+          <span className="absolute right-0 top-[1px]"><MergeMenu variant="icon" align="right" properties={propList} onInsert={(t) => insertInto(subjectRef, "subject", t)} /></span>
+        </div>
+        <div className="relative mt-1">
+          <input
+            ref={previewRef} aria-label="Preview text" value={draft.preview_text} onChange={(e) => edit({ preview_text: e.target.value })}
+            placeholder="Preview text, shown after the subject in the inbox (optional)"
+            className="w-full bg-transparent border-0 outline-none text-[14px] leading-[22px] text-fg-2 placeholder:text-faint pr-[40px]"
+          />
+          <span className="absolute right-0 top-[-3px]"><MergeMenu variant="icon" align="right" properties={propList} onInsert={(t) => insertInto(previewRef, "preview_text", t)} /></span>
+        </div>
+      </div>
+
+      <div className="mt-4 mb-3 flex flex-wrap items-center gap-2">
+        <Segmented<ContentTab> label="Content" value={contentTab} onChange={(t) => { setContentTab(t); setPane("edit"); }}
+          options={[{ id: "visual", label: "Editor" }, { id: "html", label: "HTML" }, { id: "text", label: "Text" }, { id: "template", label: "Template" }]} />
+        <span className="flex-1" />
+        {showPreview && <PreviewControls device={device} setDevice={setDevice} theme={theme} setTheme={setTheme} invert={invert} setInvert={setInvert}>{contactSelect}</PreviewControls>}
+        {previewable && <Segmented label="View" value={pane} onChange={setPane} options={[{ id: "edit", label: "Edit" }, { id: "preview", label: "Preview" }]} />}
+      </div>
+
+      <fieldset disabled={readOnly} className="min-w-0 border-0 p-0 m-0">
+        {showPreview ? (
+          <>
+            <div className="mb-4"><InboxLine from={draft.from} subject={preview.subject} previewText={preview.previewText} /></div>
+            {draft.html.trim() ? <PreviewFrame html={preview.html} device={device} theme={theme} invert={invert} /> : <PreviewEmpty />}
+          </>
+        ) : contentBody}
+      </fieldset>
+
+      <div className="mt-8 pt-4 border-t border-line flex items-center gap-3">
+        <p className="flex-1 text-[12px] text-muted">{!draft.subject.trim() ? "Add a subject." : !hasUnsub ? "No unsubscribe link yet; a footer is added when sending." : "Looks good. Next, pick who gets it."}</p>
+        <Button size="sm" variant="primary" onClick={() => goTab("send")}>Next: Send settings →</Button>
+      </div>
+      <div className="h-16" />
     </div>
   );
 
-  const detailsTab = (
-    <>
-      {loadFail.settings && (
-        <Callout tone="warn" className="mb-4" actions={<Button size="sm" variant="ghost" onClick={loadFail.settings.reload}>Retry</Button>}>
-          Couldn't load your settings. Broadcast defaults and the postal address check are unavailable until they load.
-        </Callout>
-      )}
-      <SectionTitle title="Envelope" first />
-      <div className="grid gap-4">
-        <Row label="From" htmlFor="b-from">
-          <div className="flex items-center gap-2">
-            <Input id="b-from" value={draft.from} placeholder="Name <news@yourdomain.com>" onChange={(e) => edit({ from: e.target.value })} className="flex-1 min-w-0" />
-            {senders.length > 0 && (
-              <Menu label="Recent senders" align="right" width={280} triggerClass="tbtn !px-[8px]" trigger={<span className="text-[12px]">Recent</span>}
-                items={senders.map((s) => ({ label: s, key: s, onSelect: () => edit({ from: s }), checked: s === draft.from }))} />
-            )}
-          </div>
-          {draft.from && (loadFail.domains
-            ? <div className="mt-[6px]"><InlineLoadError what="your domains" onRetry={loadFail.domains.reload} /></div>
-            : <DomainLine from={draft.from} domain={domain} />)}
-        </Row>
-        <Row label="Reply-to"><ChipInput value={draft.reply_to} onChange={(v) => edit({ reply_to: v })} label="Reply-to" placeholder="Optional" /></Row>
-        <Row label="Subject" htmlFor="b-subject">
-          <div className="relative">
-            <Input id="b-subject" ref={subjectRef} value={draft.subject} onChange={(e) => edit({ subject: e.target.value })} className="!pr-[38px]" placeholder="What's this email about?" />
-            <span className="absolute right-[2px] top-[2px]"><MergeMenu variant="icon" align="right" properties={propList} onInsert={(t) => insertInto(subjectRef, "subject", t)} /></span>
-          </div>
-        </Row>
-        <Row label="Preview text" htmlFor="b-preview" hint="Shown after the subject in most inboxes. Outbox inserts it as hidden preheader text.">
-          <div className="relative">
-            <Input id="b-preview" ref={previewRef} value={draft.preview_text} onChange={(e) => edit({ preview_text: e.target.value })} className="!pr-[38px]" placeholder="Optional" />
-            <span className="absolute right-[2px] top-[2px]"><MergeMenu variant="icon" align="right" properties={propList} onInsert={(t) => insertInto(previewRef, "preview_text", t)} /></span>
-          </div>
-        </Row>
-      </div>
+  /* ---------- step 2: send ---------- */
 
-      <SectionTitle title="Audience" />
+  const advancedOpen = (v: boolean) => setFormState((f) => (formRef.current = { ...f, advanced: v }));
+  const gradual = form.mode === "gradual";
+  const windowLine = gradual && windowValid(form.window) ? `${form.window.start}–${form.window.end} ${tzAbbr(tz)}` : undefined;
+
+  const sendStep = (
+    <>
+      <div className="pt-2">{settingsWarn}</div>
+
+      <SectionTitle title="Audience" first />
       <div className="grid gap-4">
         <Row label="To">
           {loadFail.segments ? <InlineLoadError what="segments" onRetry={loadFail.segments.reload} /> : (
@@ -608,12 +685,11 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
           {segment && (
             <p className="mono text-[12px] text-muted mt-[6px]">
               {pickedTotal == null ? <span className="skeleton inline-block align-middle w-[64px] h-[10px]" /> : <>{pickedTotal.toLocaleString("en-US")} contacts</>}
-              {picked.length > 1 && <span className="font-sans text-faint"> across {picked.length} segments, counted once</span>}{eligible != null && <> · <span className="text-fg-2">{eligible.toLocaleString("en-US")} will receive</span></>}
-              {eligible == null && <span className="font-sans text-faint"> · unsubscribed and suppressed are removed at review</span>}
+              {eligible != null && <> · <span className="text-fg-2">{eligible.toLocaleString("en-US")} will receive</span></>}
             </p>
           )}
         </Row>
-        <Row label="Topic" hint="Only contacts subscribed to this topic receive it.">
+        <Row label="Topic">
           <Combobox
             label="Topic" value={draft.topic_id ?? "__none"} placeholder="No topic" searchPlaceholder="Search topics…"
             onChange={(v) => edit({ topic_id: v === "__none" ? null : v })}
@@ -622,74 +698,29 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
         </Row>
       </div>
 
-    </>
-  );
-
-  const contentTabEl = (
-    <div className="pt-4">
-      <Segmented<ContentTab> label="Content" value={contentTab} onChange={(t) => { setContentTab(t); if (t === "visual") setPane("edit"); }}
-        options={[{ id: "visual", label: "Visual" }, { id: "html", label: "HTML" }, { id: "text", label: "Text" }, { id: "template", label: "Template" }]} />
-      <div className="mt-3">
-        {contentTab === "visual" && (
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-            {visualDoc ? (
-              <VisualHint size={size} extra={wide && pane === "preview" ? <><span className="text-faint">·</span><button type="button" className="text-fg hover:text-accent transition-colors" onClick={() => setPane("edit")}>Back to canvas</button></> : undefined} />
-            ) : (
-              wide && <p className="text-[12px] text-muted flex items-center gap-2 min-h-[28px]"><span className="flex-1">This email is hand-written HTML. Convert it or start fresh on the canvas.</span><SizeMeter size={size} /></p>
-            )}
-            {!wide && <div className="min-w-0 -mx-[var(--gut)] sm:mx-0">{canvas}</div>}
-            {wide && visualDoc && pane === "edit" && <SelectedBlockStrip block={showCanvas ? block : null} styles={visualDoc.styles} handle={visual} readOnly={readOnly} />}
-            {visualDoc && <ContentLines size={size} hasUnsub={hasUnsub} unknownTags={unknownTags} onAddUnsub={addUnsubscribe} postal={!!settings?.postal_address} unsubLabel="Add footer" />}
-            {visualDoc && <StylesDisclosure styles={visualDoc.styles} onChange={setStyles} readOnly={readOnly} />}
-          </div>
-        )}
-        {contentTab === "html" && (
-          <>
-            {draft.editor_json ? (
-              <div className="flex items-center gap-3"><div className="flex-1 min-w-0"><GeneratedBanner onDetach={detach} readOnly={readOnly} /></div><span className="mb-2"><SizeMeter size={size} /></span></div>
-            ) : (
-              <div className="flex flex-wrap items-center gap-1 mb-2">
-                <MergeMenu properties={propList} onInsert={(t) => editor.current?.insert(t)} />
-                <Button size="sm" variant="ghost" icon={<LinkSimple size={14} />} onClick={() => editor.current?.insert(UNSUBSCRIBE_SNIPPET)}>Unsubscribe link</Button>
-                <Button size="sm" variant="ghost" icon={<MagicWand size={14} />} onClick={() => edit({ html: formatHtml(draftRef.current.html) })} disabled={!draft.html}>Format</Button>
-                <span className="flex-1" />
-                <SizeMeter size={size} />
-              </div>
-            )}
-            <HtmlEditor ref={editor} value={draft.html} onChange={(v) => edit({ html: v })} propertyKeys={propKeys} readOnly={readOnly || !!draft.editor_json} placeholder="<p>Hi {{{contact.first_name|there}}},</p>" />
-            <div className="mt-2"><ContentLines size={size} hasUnsub={hasUnsub} unknownTags={unknownTags} onAddUnsub={addUnsubscribe} postal={!!settings?.postal_address} unsubLabel={draft.editor_json ? "Add footer" : "Add link"} /></div>
-          </>
-        )}
-        {contentTab === "text" && (
-          <div className="grid gap-3">
-            <label className="inline-flex items-center gap-2 text-[13px] text-fg-2">
-              <Toggle checked={draft.text === null} onChange={(v) => edit({ text: v ? null : htmlToText(draftRef.current.html) })} label="Generate from HTML" />
-              Generate from HTML
-            </label>
-            {draft.text === null ? (
-              <pre className="m-0 mono text-[12.5px] leading-[20px] text-muted whitespace-pre-wrap break-words pl-3 border-l-2 border-line max-h-[420px] overflow-y-auto thin-scroll">
-                {preview.text || "Nothing yet. Write HTML first."}
-              </pre>
-            ) : (
-              <Textarea mono value={draft.text} onChange={(e) => edit({ text: e.target.value })} rows={14} aria-label="Plain-text part" />
+      <SectionTitle title="Sender" />
+      <div className="grid gap-4">
+        <Row label="From" htmlFor="b-from">
+          <div className="flex items-center gap-2">
+            <Input id="b-from" value={draft.from} placeholder="Name <news@yourdomain.com>" onChange={(e) => edit({ from: e.target.value })} className="flex-1 min-w-0" />
+            {senders.length > 0 && (
+              <Menu label="Recent senders" align="right" width={280} triggerClass="tbtn !px-[8px]" trigger={<span className="text-[12px]">Recent</span>}
+                items={senders.map((s) => ({ label: s, key: s, onSelect: () => edit({ from: s }), checked: s === draft.from }))} />
             )}
           </div>
-        )}
-        {contentTab === "template" && (
-          <TemplatePicker templates={templates.data?.data} loading={templates.loading} value={draft.template_id} visual={!!draft.editor_json} onChoose={chooseTemplate} onClear={() => edit({ template_id: null })} />
-        )}
+          {draft.from && (loadFail.domains
+            ? <div className="mt-[6px]"><InlineLoadError what="your domains" onRetry={loadFail.domains.reload} /></div>
+            : <DomainLine from={draft.from} domain={domain} />)}
+        </Row>
+        <Row label="Reply-to"><ChipInput value={draft.reply_to} onChange={(v) => edit({ reply_to: v })} label="Reply-to" placeholder="Optional" /></Row>
       </div>
-    </div>
-  );
 
-  const advancedOpen = (v: boolean) => setFormState((f) => (formRef.current = { ...f, advanced: v }));
-  const deliveryTab = (
-    <div className="pt-4">
-      <Segmented<DeliveryMode> label="Delivery" value={form.mode} onChange={(v) => setForm({ mode: v })} options={[{ id: "now", label: "Now" }, { id: "schedule", label: "Schedule" }, { id: "gradual", label: "Gradual" }]} />
-      <div className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-5">
+      <SectionTitle title="When" />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5">
+        <div><Segmented<DeliveryMode> label="Delivery" value={form.mode} onChange={(v) => setForm({ mode: v })} options={[{ id: "now", label: "Now" }, { id: "schedule", label: "Schedule" }, { id: "gradual", label: "Gradual" }]} /></div>
         {form.mode === "now" && (
           <>
-            <p className="text-[13px] text-muted">Goes out <Num>2</Num> minutes after you confirm, so you can still cancel. Sends the whole segment at the pacing rate with no daily cap.</p>
+            <p className="text-[13px] text-muted -mt-2">Goes out <Num>2</Num> minutes after you confirm, so you can still cancel.</p>
             {newDomain && (
               <Callout tone="warn" title="This domain is new" actions={<Button size="sm" onClick={() => setForm({ mode: "gradual" })}>Use Gradual</Button>}>
                 Sending <Num>{total.toLocaleString("en-US")}</Num> at once risks the spam folder.
@@ -698,7 +729,7 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
           </>
         )}
         {form.mode === "schedule" && <WhenField form={form} setForm={setForm} when={when} />}
-        {form.mode === "gradual" && (
+        {gradual && (
           <>
             <Field label="Start">
               <Segmented label="Start" value={form.gradualStart} onChange={(v) => setForm({ gradualStart: v })} options={[{ id: "now", label: "Start now" }, { id: "schedule", label: "Schedule" }]} />
@@ -706,68 +737,38 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
             {form.gradualStart === "schedule" && <WhenField form={form} setForm={setForm} when={when} />}
             {fb.outside && <p className="mono text-[12px] text-muted -mt-2">First batch: {fmtWall(fb.at, tz)} {tzAbbr(tz, fb.at)} (outside the window now)</p>}
             <PlanEditor form={form} set={setForm} disabled={readOnly} hideGap />
-            <WindowEditor form={form} set={setForm} largestDay={largest} disabled={readOnly} hidePacing />
+            {segment ? <RampProjectionView projection={projection} showDays={false} /> : <p className="text-[13px] text-muted">Pick a segment to see the ramp.</p>}
           </>
         )}
-        <SafetyEditor safety={form.safety} onChange={(s) => setForm({ safety: s })} onCustom={() => advancedOpen(true)} disabled={readOnly} />
-        {form.mode === "gradual" && (
-          <div>
-            <h3 className="eyebrow mb-3">Projection</h3>
-            {segment ? <RampProjectionView projection={projection} schedule={warmup.mode === "schedule" ? warmup.schedule : null} /> : <p className="text-[13px] text-muted">Pick a segment to project the ramp.</p>}
-          </div>
-        )}
-        <DeliveryAdvanced form={form} set={setForm} open={form.advanced} onOpenChange={advancedOpen} showGap={form.mode === "gradual"} disabled={readOnly} />
       </div>
-    </div>
-  );
 
-  const left = (
-    <>
-      <div className="sticky top-0 z-10 -mx-[var(--gut)] px-[var(--gut)] pt-3 pb-3 bg-[var(--bg)] border-b border-line">
-        <Tabs label="Composer section" value={tab} onChange={(t) => goTab(t as PaneTab)} items={[
-          { id: "details", label: tabLabel("Details", issues.details) },
-          { id: "content", label: tabLabel("Content", issues.content) },
-          { id: "delivery", label: tabLabel("Delivery", issues.delivery) },
-        ]} />
+      <SectionTitle title="Safety" />
+      <SafetyEditor safety={form.safety} onChange={(s) => setForm({ safety: s })} onCustom={() => advancedOpen(true)} disabled={readOnly} compact />
+
+      <div className="mt-6">
+        <DeliveryAdvanced
+          form={form} set={setForm} open={form.advanced} onOpenChange={advancedOpen} showGap={gradual} disabled={readOnly}
+          lead={gradual ? <WindowEditor form={form} set={setForm} largestDay={largest} disabled={readOnly} hidePacing /> : undefined}
+          leadSummary={windowLine} leadInvalid={gradual && !windowValid(form.window)}
+        />
       </div>
-      <fieldset disabled={readOnly} className="min-w-0 border-0 p-0 m-0">
-        {tab === "details" && detailsTab}
-        {tab === "content" && contentTabEl}
-        {tab === "delivery" && deliveryTab}
-      </fieldset>
-      {tab === "details" && nextBtn("content", "Content")}
-      {tab === "content" && nextBtn("delivery", "Delivery")}
-      {tab === "delivery" && (
-        <div className="mt-8 pt-4 border-t border-line flex items-center gap-3">
-          <p className="flex-1 text-[12px] text-muted">{blockers.length ? blockers[0] : "Ready when you are. Recipient checks run in review."}</p>
-          <Button size="sm" disabled={readOnly || blockers.length > 0} onClick={() => setReview(true)}>Review &amp; send</Button>
-        </div>
-      )}
+
+      <div className="mt-8 pt-4 border-t border-line flex items-center gap-3">
+        <Button size="sm" variant="ghost" onClick={() => goTab("write")}>← Write</Button>
+        <p className="flex-1 text-[12px] text-muted text-right">{blockers.length ? blockers[0] : !draft.segment_ids.length ? "Pick who gets it." : !draft.from.trim() ? "Add a From address." : "Recipient checks run in review."}</p>
+        <Button size="sm" variant="primary" disabled={readOnly || blockers.length > 0} onClick={() => setReview(true)}>Review &amp; send</Button>
+      </div>
       <div className="h-16" />
     </>
   );
 
-  const visualPane = tab === "content" && contentTab === "visual" && wide;
-  const right = (
+  const sendPreview = (
     <div className="min-w-0">
       <div className="flex flex-wrap items-center gap-2 min-h-[28px]">
-        {visualPane && <Segmented label="Canvas view" value={pane} onChange={setPane} options={[{ id: "edit", label: "Edit" }, { id: "preview", label: "Preview" }]} />}
-        {!(visualPane && pane === "edit") ? (
-          <PreviewControls device={device} setDevice={setDevice} theme={theme} setTheme={setTheme} invert={invert} setInvert={setInvert}>
-            <Select aria-label="Preview as" value={asContact} onChange={setAsContact} className="!w-auto max-w-[220px] !h-[28px] !text-[12.5px]">
-              <option value="">Sample contact</option>
-              {(previewContacts.data?.data ?? []).map((c) => <option key={c.id} value={c.id}>{c.email}</option>)}
-            </Select>
-          </PreviewControls>
-        ) : (
-          <span className="text-[12px] text-faint ml-1 hidden min-[1360px]:inline">{readOnly ? "Read-only" : <>Variables show as chips here · <span className="text-muted">Preview</span> merges the sample contact</>}</span>
-        )}
+        <PreviewControls device={device} setDevice={setDevice} theme={theme} setTheme={setTheme} invert={invert} setInvert={setInvert}>{contactSelect}</PreviewControls>
       </div>
       <div className="mt-4 mb-1"><InboxLine from={draft.from} subject={preview.subject} previewText={preview.previewText} /></div>
-      <div className="pt-6">
-        {visualPane && pane === "edit" ? canvas
-          : draft.html.trim() ? <PreviewFrame html={preview.html} device={device} theme={theme} invert={invert} /> : <PreviewEmpty />}
-      </div>
+      <div className="pt-6">{draft.html.trim() ? <PreviewFrame html={preview.html} device={device} theme={theme} invert={invert} /> : <PreviewEmpty />}</div>
       <LintRail hasUnsub={hasUnsub} unknown={unknownTags} subjectEmpty={!draft.subject.trim()} size={size} onAddUnsub={readOnly ? undefined : addUnsubscribe} textAuto={draft.text === null} server={serverChecks} stale={dirty || save.status === "saving"} />
     </div>
   );
@@ -782,6 +783,11 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
           className="min-w-0 flex-1 sm:flex-none sm:w-[260px] h-[28px] px-[6px] -ml-[2px] rounded-[6px] bg-transparent border-0 outline-none text-[13px] font-semibold text-fg hover:bg-[var(--hover)] focus:bg-[var(--sunk)] transition-colors"
         />
         <span className="text-[12px] hidden md:inline flex-none" aria-live="polite">{statusEl}</span>
+        <span className="flex-1 hidden sm:block" />
+        <Tabs label="Composer step" value={tab} onChange={(t) => goTab(t as PaneTab)} items={[
+          { id: "write", label: tabLabel("1 · Write", issues.write) },
+          { id: "send", label: tabLabel("2 · Send", issues.send) },
+        ]} />
         <span className="flex-1 hidden sm:block" />
         <SendTestPopover broadcastId={id} contacts={previewContacts.data?.data ?? []} beforeSend={flush} onSent={reload} disabled={readOnly} />
         <Button variant="accent" icon={<PaperPlaneRight size={14} />} disabled={readOnly || blockers.length > 0} title={blockers[0]} onClick={() => setReview(true)}>
@@ -802,14 +808,21 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
         </div>
       )}
 
-      <div className="flex-none px-[var(--gut)] pt-3 pb-3 border-b border-line bg-[var(--bg)] min-[1200px]:hidden">
-        <Segmented label="Composer view" value={narrowTab} onChange={setNarrowTab} options={[{ id: "edit", label: "Edit" }, { id: "preview", label: "Preview" }]} />
-      </div>
-
-      <div className="flex-1 min-h-0 grid min-[1200px]:grid-cols-[minmax(440px,5fr)_7fr]">
-        <div ref={leftScroll} className={`min-h-0 overflow-y-auto overflow-x-hidden thin-scroll px-[var(--gut)] ${narrowTab === "edit" ? "" : "hidden"} min-[1200px]:block`}>{left}</div>
-        <div className={`min-h-0 overflow-y-auto overflow-x-hidden thin-scroll px-[var(--gut)] pt-6 pb-16 min-[1200px]:border-l border-line ${narrowTab === "preview" ? "" : "hidden"} min-[1200px]:block`}>{right}</div>
-      </div>
+      {tab === "write" ? (
+        <div ref={leftScroll} className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden thin-scroll px-[var(--gut)]">{writeStep}</div>
+      ) : (
+        <>
+          <div className="flex-none px-[var(--gut)] pt-3 pb-3 border-b border-line bg-[var(--bg)] min-[1200px]:hidden">
+            <Segmented label="Composer view" value={narrowTab} onChange={setNarrowTab} options={[{ id: "edit", label: "Settings" }, { id: "preview", label: "Preview" }]} />
+          </div>
+          <div className="flex-1 min-h-0 grid min-[1200px]:grid-cols-[minmax(440px,5fr)_7fr]">
+            <div ref={leftScroll} className={`min-h-0 overflow-y-auto overflow-x-hidden thin-scroll px-[var(--gut)] ${narrowTab === "edit" ? "" : "hidden"} min-[1200px]:block`}>
+              <fieldset disabled={readOnly} className="min-w-0 border-0 p-0 m-0">{sendStep}</fieldset>
+            </div>
+            <div className={`min-h-0 overflow-y-auto overflow-x-hidden thin-scroll px-[var(--gut)] pt-6 pb-16 min-[1200px]:border-l border-line ${narrowTab === "preview" ? "" : "hidden"} min-[1200px]:block`}>{sendPreview}</div>
+          </div>
+        </>
+      )}
 
       <ReviewDrawer
         open={review} onClose={() => setReview(false)} broadcastId={id} recap={recap} eligibleFallback={eligible ?? pickedTotal}

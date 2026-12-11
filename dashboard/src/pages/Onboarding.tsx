@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { ArrowLeft, ArrowRight, ArrowUp, CaretRight, Check, Pause } from "@phosphor-icons/react";
 import {
   apiKeysApi, settingsApi, statsApi, useApi,
-  type SafetyPreset, type SetupCheck, type SetupStatus, type Settings,
+  type SafetyPreset, type SetupStatus, type Settings,
 } from "../api";
 import { navigate } from "../router";
 import {
