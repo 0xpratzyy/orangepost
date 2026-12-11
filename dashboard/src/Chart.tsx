@@ -271,6 +271,127 @@ export function AreaChart({ points, height = 160, label = "Series", format = fmt
   );
 }
 
+/* ---------- TrendChart ---------- */
+
+function niceCeil(v: number) {
+  if (v <= 0) return 1;
+  const pow = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 1.2, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * pow >= v * 0.999) return m * pow;
+  return 10 * pow;
+}
+
+/**
+ * Daily rate line for the selected Overview metric. Current period: line + soft fill. Previous period: dashed
+ * faint line on the same x positions. Optional limit: dashed danger rule with a label. Days with no denominator
+ * are gaps, never zeros.
+ */
+export function TrendChart({ points, prev, limit, height = 240, label, format, color = "var(--accent)", zoom = false }: {
+  points: { day: string; value: number | null }[]; prev?: (number | null)[]; limit?: number; height?: number; label: string;
+  format: (v: number) => string; color?: string; zoom?: boolean;
+}) {
+  const { ref, w } = useWidth();
+  const [hover, setHover] = useState<number | null>(null);
+  const gid = useMemo(() => `tg-${Math.random().toString(36).slice(2, 8)}`, []);
+  const vals = points.map((p) => p.value).filter((v): v is number => v != null);
+  if (!vals.length) {
+    return <div ref={ref} className="h-[56px] flex items-center border-y border-line text-[13px] text-muted fade-in">Nothing to chart in this range yet.</div>;
+  }
+  const pv = (prev ?? []).filter((v): v is number => v != null);
+  const hi = Math.max(...vals, ...pv, limit != null ? limit * 1.25 : 0);
+  const max = niceCeil(hi);
+  const lo = zoom ? Math.max(0, Math.floor((Math.min(...vals, ...pv) - max * 0.05) / (max / 10)) * (max / 10)) : 0;
+  const H = height, m = { l: 0, r: 44, t: 12, b: 24 };
+  const iw = w - m.l - m.r, ih = H - m.t - m.b;
+  const n = points.length;
+  const x = (i: number) => m.l + (n <= 1 ? iw / 2 : (i / (n - 1)) * iw);
+  const y = (v: number) => m.t + ih - ((Math.max(lo, v) - lo) / (max - lo || 1)) * ih;
+  const path = (arr: (number | null)[]) => {
+    let d = "", pen = false;
+    arr.forEach((v, i) => {
+      if (v == null) { pen = false; return; }
+      d += `${pen ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+      pen = true;
+    });
+    return d;
+  };
+  const cur = points.map((p) => p.value);
+  const line = path(cur);
+  // fill only under contiguous runs
+  const runs: string[] = [];
+  let start = -1;
+  cur.forEach((v, i) => {
+    if (v != null && start < 0) start = i;
+    if ((v == null || i === n - 1) && start >= 0) {
+      const end = v == null ? i - 1 : i;
+      const seg = cur.slice(start, end + 1) as number[];
+      const d = seg.map((sv, k) => `${k ? "L" : "M"}${x(start + k).toFixed(1)},${y(sv).toFixed(1)}`).join(" ");
+      runs.push(`${d} L${x(end).toFixed(1)},${y(lo)} L${x(start).toFixed(1)},${y(lo)} Z`);
+      start = -1;
+    }
+  });
+  const prevLine = prev?.length ? path(prev.slice(-n)) : "";
+  const ticks = [lo, lo + (max - lo) / 2, max];
+  const labelEvery = Math.ceil(n / Math.max(2, Math.floor(iw / 64)));
+  const onMove = (e: React.PointerEvent<SVGRectElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setHover(Math.min(n - 1, Math.max(0, Math.round(((e.clientX - r.left) / r.width) * (n - 1)))));
+  };
+  const hv = hover != null ? cur[hover] : null;
+  const hp = hover != null && prev?.length ? prev.slice(-n)[hover] ?? null : null;
+  const tipW = 188;
+  const tipLeft = hover != null ? Math.min(w - tipW - 4, Math.max(0, x(hover) - tipW / 2)) : 0;
+  const lastIdx = (() => { for (let i = n - 1; i >= 0; i--) if (cur[i] != null) return i; return -1; })();
+  return (
+    <div ref={ref} className="relative select-none">
+      {w > 0 ? (
+        <svg width={w} height={H} role="img" aria-label={label} className="block overflow-visible">
+          <defs>
+            <linearGradient id={gid} x1="0" x2="0" y1="0" y2="1">
+              <stop offset="0%" stopColor={color} stopOpacity={0.22} />
+              <stop offset="100%" stopColor={color} stopOpacity={0} />
+            </linearGradient>
+          </defs>
+          {ticks.map((t, i) => (
+            <g key={i}>
+              <line x1={m.l} x2={w - m.r + 4} y1={y(t)} y2={y(t)} stroke="var(--line)" strokeDasharray={i === 0 ? undefined : "3 4"} />
+              <text x={w} y={y(t) + 3.5} textAnchor="end" className="mono" fontSize="11" fill="var(--faint)">{format(t)}</text>
+            </g>
+          ))}
+          {limit != null && limit <= max && (
+            <g>
+              <line x1={m.l} x2={w - m.r + 4} y1={y(limit)} y2={y(limit)} stroke="var(--danger)" strokeDasharray="4 4" opacity={0.7} />
+              <text x={m.l + 2} y={y(limit) - 5} className="mono" fontSize="11" fill="var(--danger)">limit {format(limit)}</text>
+            </g>
+          )}
+          {prevLine && <path d={prevLine} fill="none" stroke="var(--faint)" strokeWidth={1.25} strokeDasharray="3 4" className="fade-in" />}
+          <g className="fade-in">
+            {runs.map((d, i) => <path key={i} d={d} fill={`url(#${gid})`} />)}
+            <path d={line} fill="none" stroke={color} strokeWidth={1.75} strokeLinejoin="round" strokeLinecap="round" className="draw-line" pathLength={1} />
+            {lastIdx >= 0 && hover == null && <circle cx={x(lastIdx)} cy={y(cur[lastIdx]!)} r={3} fill={color} />}
+            {hover != null && hv != null && <circle cx={x(hover)} cy={y(hv)} r={4} fill="var(--bg)" stroke={color} strokeWidth={1.75} />}
+            {hover != null && hp != null && <circle cx={x(hover)} cy={y(hp)} r={3} fill="var(--bg)" stroke="var(--faint)" strokeWidth={1.25} />}
+          </g>
+          {points.map((p, i) => (i % labelEvery === (n - 1) % labelEvery ? (
+            <text key={p.day} x={x(i)} y={H - 6} textAnchor={i === 0 ? "start" : i === n - 1 ? "end" : "middle"} className="mono" fontSize="11" fill={hover === i ? "var(--fg)" : "var(--faint)"}>{dayLabel(p.day)}</text>
+          ) : null))}
+          {hover != null && <line x1={x(hover)} x2={x(hover)} y1={m.t} y2={y(lo)} stroke="var(--line-strong)" />}
+          <rect x={m.l} y={0} width={iw} height={H - m.b} fill="transparent" onPointerMove={onMove} onPointerDown={onMove} onPointerLeave={() => setHover(null)} style={{ touchAction: "pan-y" }} />
+        </svg>
+      ) : <div style={{ height: H }} />}
+      {hover != null && (
+        <ChartTooltip
+          title={dayLabel(points[hover]!.day)} left={tipLeft} width={tipW}
+          rows={[
+            { color, label, value: hv == null ? "—" : format(hv) },
+            ...(prev?.length ? [{ color: "var(--faint)", label: "Previous period", value: hp == null ? "—" : format(hp) }] : []),
+            ...(limit != null ? [{ color: "var(--danger)", label: "Limit", value: format(limit) }] : []),
+          ]}
+        />
+      )}
+    </div>
+  );
+}
+
 /* ---------- RampChart ---------- */
 
 function shortDate(iso: string) {

@@ -8,8 +8,8 @@ import { abs, rel } from "../format";
 import { href } from "../router";
 import { ApiButton } from "../components/ApiDrawer";
 import {
-  AreaChart, BroadcastBadge, Button, Callout, CodeBlock, Dot, ErrorState, HealthLadder, Legend, Num, PageHeader, Progress, RefreshEdge, Section,
-  Segmented, Skeleton, StatStrip, VolumeChart, change, Delta, fmtInt, fmtRatio, healthColor, statusDef, TONE_COLOR, TONE_SOFT, type StatItem, type Tone,
+  BroadcastBadge, Button, Callout, CodeBlock, Dot, ErrorState, HealthLadder, Legend, Num, PageHeader, Progress, RefreshEdge,
+  Segmented, Skeleton, StatStrip, TrendChart, VolumeChart, change, Delta, dayLabel, fmtInt, fmtRatio, healthColor, lastDays, statusDef, TONE_COLOR, type StatItem, type Tone,
 } from "../ui";
 import { firstEmailCurl, SendTestModal, usePublicBase } from "./Emails";
 
@@ -68,6 +68,8 @@ export function Overview() {
   });
   const setRange = (r: Range) => { setRangeState(r); try { localStorage.setItem(RANGE_KEY, r); } catch { /* storage unavailable */ } };
   const span = SPAN[range];
+  const days = useMemo(() => lastDays(span), [span]);
+  const prevDays = useMemo(() => lastDays(span * 2).slice(0, span), [span]);
   const [testOpen, setTestOpen] = useState(false);
   const base = usePublicBase();
 
@@ -105,11 +107,9 @@ export function Overview() {
     <div>
       <PageHeader
         title="Overview"
-        sub="Delivery and reputation across every domain."
+        sub={<>{span === 1 ? "Last 24 hours" : `Last ${span} days`} across every domain · <span className="mono text-fg-2">{dayLabel(days[0]!)} – {dayLabel(days[days.length - 1]!)}</span></>}
         actions={
           <>
-            {/* Setup progress lives in the sidebar; a non-healthy level gets the callout below instead of a pill. */}
-            {(level === "healthy" || level === "insufficient") && <HealthPill level={level} />}
             <Segmented label="Range" options={RANGES} value={range} onChange={setRange} />
             <ApiButton requests={requests} title="Overview API" />
           </>
@@ -123,43 +123,21 @@ export function Overview() {
         <>
           <HealthCallouts level={level} hs={hs} autoPaused={autoPaused} />
 
-          {/* 1. stat strip */}
-          {stats.loading ? <StatStrip.Skeleton n={5} /> : stats.err && !stats.data ? (
+          {stats.err && !stats.data ? (
             <div className="pad"><ErrorState title="Couldn't load stats" error={stats.err} onRetry={stats.reload} ghost={false} /></div>
           ) : (
-            <StatStrip items={statItems(t, p, hasPrev, cur)} className="mt-2" />
+            <MetricBoard items={statItems(t, p, hasPrev)} stats={stats.data} days={days} prevDays={prevDays} loading={stats.loading} />
           )}
 
-          {/* 2. chart */}
-          {!(stats.err && !stats.data) && <ChartSection stats={stats.data} span={span} loading={stats.loading} />}
-
-          {/* 3. 7/5 split */}
-          <div className="pad mt-8 grid gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+          <div className="pad mt-10 grid gap-x-12 gap-y-10 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
             <RecentEmails list={recent} />
-            <div className="min-w-0 flex flex-col gap-8">
+            <div className="min-w-0 flex flex-col gap-10">
+              <Reputation hs={hs} loading={health.loading || week.loading} err={health.err ?? week.err} retry={() => { health.reload(); week.reload(); }}
+                autoPaused={autoPaused.length} suppressedToday={sum(series.slice(-1), "suppressed")} />
               <ActiveBroadcasts list={bcasts} />
               <DomainList list={domains} />
             </div>
           </div>
-
-          {/* 4. reputation */}
-          <Section id="health" title="Reputation" sub="Account health over the last 7 days. Broadcasts pause automatically at Critical.">
-            {hs ? (
-              <>
-                <HealthLadder level={hs.level} bounceRate={hs.bounce_rate_7d} complaintRate={hs.complaint_rate_7d} sent7d={hs.sent_7d} delivered7d={hs.delivered_7d} />
-                <p className="mt-4 text-[12px] text-muted flex flex-wrap gap-x-3 gap-y-1">
-                  {hs.sent_7d != null && <><span><Num className="text-fg-2" value={hs.sent_7d} /> sent · <Num className="text-fg-2" value={hs.delivered_7d ?? 0} /> delivered (7d)</span><span className="text-faint">·</span></>}
-                  <span><Num className="text-fg-2" value={autoPaused.length} /> {autoPaused.length === 1 ? "broadcast" : "broadcasts"} auto-paused</span>
-                  <span className="text-faint">·</span>
-                  <span><Num className="text-fg-2" value={sum(series.slice(-1), "suppressed")} /> suppressed today</span>
-                </p>
-              </>
-            ) : health.loading || week.loading ? (
-              <div aria-busy="true"><Skeleton h={8} className="w-full" /><Skeleton h={11} w={320} className="mt-3" /><Skeleton h={12} w={260} className="mt-3" /></div>
-            ) : (
-              <ErrorState title="Couldn't load reputation" error={health.err ?? week.err} onRetry={() => { health.reload(); week.reload(); }} ghost={false} />
-            )}
-          </Section>
         </>
       )}
 
@@ -170,7 +148,7 @@ export function Overview() {
 
 /* ---------- stat strip ---------- */
 
-function statItems(t: { sent: number; delivered: number; bounced: number; complained: number; opened: number }, p: typeof t, hasPrev: boolean, cur: ({ day: string } & Totals)[]): StatItem[] {
+function statItems(t: { sent: number; delivered: number; bounced: number; complained: number; opened: number }, p: typeof t, hasPrev: boolean): StatItem[] {
   const rate = (n: number, d: number) => (d > 0 ? n / d : null);
   const dr = rate(t.delivered, t.sent), br = rate(t.bounced, t.sent), cr = rate(t.complained, t.delivered), or = rate(t.opened, t.delivered);
   const prevRate = (n: number, d: number) => (hasPrev && d > 0 ? n / d : null);
@@ -180,9 +158,6 @@ function statItems(t: { sent: number; delivered: number; bounced: number; compla
       key: "sent", label: "Sent", info: "email.sent events in the range",
       value: fmtInt(t.sent),
       caption: hasPrev ? <Delta value={change(t.sent, p.sent)} suffix=" vs prev" /> : <span>no prior period</span>,
-      bars: cur.map((r) => r.sent ?? 0),
-      barLabels: cur.map((r) => new Date(r.day + "T00:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" })),
-      barColor: "var(--muted)",
     },
     {
       key: "delivered", label: "Delivered", info: "delivered ÷ sent",
@@ -213,22 +188,6 @@ function statItems(t: { sent: number; delivered: number; bounced: number; compla
 }
 
 /* ---------- header pill + callouts ---------- */
-
-function HealthPill({ level }: { level: HealthLevel }) {
-  const tone = LEVEL_TONE[level];
-  return (
-    <button
-      type="button"
-      onClick={() => document.getElementById("health")?.scrollIntoView({ behavior: "smooth", block: "start" })}
-      className="inline-flex items-center gap-[6px] h-[24px] px-[10px] rounded-full text-[12px] font-medium transition-opacity hover:opacity-85"
-      style={{ background: TONE_SOFT[tone], color: tone === "muted" ? "var(--fg-2)" : TONE_COLOR[tone] }}
-      title="Account reputation (7d). Click for details."
-    >
-      <Dot tone={tone} />
-      {LEVEL_LABEL[level]}
-    </button>
-  );
-}
 
 function HealthCallouts({ level, hs, autoPaused }: { level?: HealthLevel; hs?: HealthStats; autoPaused: BroadcastListItem[] }) {
   const out: ReactNode[] = [];
@@ -261,37 +220,165 @@ function HealthCallouts({ level, hs, autoPaused }: { level?: HealthLevel; hs?: H
   return <div className="pad flex flex-col gap-2 mb-6">{out}</div>;
 }
 
-/* ---------- chart ---------- */
+/* ---------- metric board: the stat row doubles as tabs for one large chart ---------- */
 
-function ChartSection({ stats, span, loading }: { stats?: Stats; span: number; loading: boolean }) {
-  const [mode, setMode] = useState<"volume" | "rate">("volume");
-  const series = (stats?.series ?? []).slice(-span);
-  const rate = series.map((r) => ({ day: r.day, value: (r.sent ?? 0) > 0 ? ((r.delivered ?? 0) / (r.sent ?? 1)) * 100 : 0 }));
+type MetricKey = "sent" | "delivered" | "bounce" | "complaint" | "open";
+const METRIC_KEY = "outbox.overview.metric";
+
+const pct = (digits: number) => (v: number) => `${(v * 100).toFixed(digits)}%`;
+const METRIC: Record<Exclude<MetricKey, "sent">, { label: string; num: keyof Totals; den: keyof Totals; limit?: number; good: boolean; digits: number; zoom?: boolean }> = {
+  delivered: { label: "Delivered", num: "delivered", den: "sent", good: true, digits: 1, zoom: true },
+  bounce: { label: "Bounce rate", num: "bounced", den: "sent", limit: BOUNCE_LIMIT, good: false, digits: 1 },
+  complaint: { label: "Complaint rate", num: "complained", den: "delivered", limit: COMPLAINT_LIMIT, good: false, digits: 2 },
+  open: { label: "Human opens", num: "opened", den: "delivered", good: true, digits: 1 },
+};
+
+function MetricBoard({ items, stats, days, prevDays, loading }: { items: StatItem[]; stats?: Stats; days: string[]; prevDays: string[]; loading: boolean }) {
+  const [sel, setSelState] = useState<MetricKey>(() => {
+    try { const v = localStorage.getItem(METRIC_KEY) as MetricKey | null; return v && items.some((i) => i.key === v) ? v : "sent"; } catch { return "sent"; }
+  });
+  const setSel = (k: MetricKey) => { setSelState(k); try { localStorage.setItem(METRIC_KEY, k); } catch { /* storage unavailable */ } };
+  const byDay = useMemo(() => new Map((stats?.series ?? []).map((r) => [r.day, r])), [stats]);
+  const rateSeries = (ds: string[], k: Exclude<MetricKey, "sent">) => ds.map((d) => {
+    const r = byDay.get(d), m = METRIC[k];
+    const den = (r?.[m.den] as number | undefined) ?? 0;
+    // Sent but no delivery or bounce events yet (today, usually): a gap, not a fake drop to 0%.
+    if (k === "delivered" && ((r?.delivered ?? 0) + (r?.bounced ?? 0) + (r?.failed ?? 0)) === 0) return null;
+    return den > 0 ? ((r?.[m.num] as number | undefined) ?? 0) / den : null;
+  });
+  const onKey = (e: React.KeyboardEvent, i: number) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    const next = items[(i + (e.key === "ArrowRight" ? 1 : items.length - 1)) % items.length]!;
+    setSel(next.key as MetricKey);
+    (e.currentTarget.parentElement?.children[items.indexOf(next)] as HTMLElement | undefined)?.focus();
+  };
+
   return (
-    <Section
-      title={mode === "volume" ? "Volume" : "Delivery rate"}
-      actions={
-        <div className="flex items-center gap-4">
-          {mode === "volume" && <span className="hidden md:block"><Legend items={[
-            { label: "Delivered", color: "var(--accent)", opacity: 0.85 },
-            { label: "Sent", color: "var(--st-sent)", opacity: 0.4 },
-            { label: "Bounced", color: "var(--danger)" },
-            { label: "Complained", hatch: true },
-          ]} /></span>}
-          <Segmented label="Chart" value={mode} onChange={setMode} options={[{ id: "volume", label: "Volume" }, { id: "rate", label: "Rate" }]} />
-        </div>
-      }
-    >
-      {loading ? (
-        <div className="h-[200px] flex items-end gap-[4px]" aria-busy="true" aria-label="Loading chart">
-          {Array.from({ length: Math.min(30, span) }).map((_, i) => <Skeleton key={i} i={i} h={`${30 + ((i * 37) % 60)}%`} className="flex-1" />)}
-        </div>
-      ) : mode === "volume" ? (
-        <VolumeChart stats={stats} days={span} />
-      ) : (
-        <AreaChart points={rate} height={200} label="Delivered ÷ sent" format={(v) => `${v.toFixed(1)}%`} />
+    <section className="pad mt-2" aria-label="Delivery metrics">
+      {loading ? <MetricBoardSkeleton /> : (
+        <>
+          <div role="tablist" aria-label="Metric" className="grid grid-cols-2 gap-1 md:[grid-template-columns:1.3fr_repeat(4,minmax(0,1fr))] -mx-3">
+            {items.map((it, i) => {
+              const on = it.key === sel;
+              return (
+                <button
+                  key={it.key} type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1}
+                  onClick={() => setSel(it.key as MetricKey)} onKeyDown={(e) => onKey(e, i)}
+                  className={`metric-tab reveal flex flex-col justify-start text-left rounded-[10px] px-3 pt-[10px] pb-3 min-w-0 ${i === 0 ? "col-span-2 md:col-span-1" : ""}`}
+                  data-on={on || undefined} style={{ ["--i" as string]: i }}
+                >
+                  <span className="eyebrow flex items-center gap-1 truncate" style={on ? { color: "var(--fg-2)" } : undefined}>
+                    {it.label}
+                    {it.threshold && <span className="mono normal-case tracking-normal text-faint ml-auto">≤ {fmtRatio(it.threshold.limit, it.key === "complaint" ? 2 : 0)}</span>}
+                  </span>
+                  <span className="mt-1 flex items-baseline gap-2 min-w-0">
+                    <span className={`truncate ${i === 0 ? "metric-hero" : "metric"}`} style={it.muted ? { color: "var(--muted)" } : it.threshold && it.threshold.value != null && it.threshold.value >= it.threshold.limit ? { color: "var(--danger)" } : undefined}>{it.value}</span>
+                    {it.count != null && <span className="mono text-[13px] text-muted truncate">{it.count}</span>}
+                  </span>
+                  <span className="block mt-1 text-[12px] text-faint min-h-[16px] truncate">{it.caption}</span>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="mt-6" key={sel}>
+            <div className="flex items-center justify-between gap-4 mb-3 min-h-[20px]">
+              <p className="text-[12px] text-muted">{chartCaption(sel, days.length)}</p>
+              {sel === "sent" ? (
+                <span className="hidden md:block"><Legend items={[
+                  { label: "Delivered", color: "var(--accent)", opacity: 0.85 },
+                  { label: "Sent", color: "var(--st-sent)", opacity: 0.4 },
+                  { label: "Bounced", color: "var(--danger)" },
+                  { label: "Complained", hatch: true },
+                ]} /></span>
+              ) : (
+                <span className="hidden md:flex items-center gap-4 text-[12px] text-muted">
+                  <span className="flex items-center gap-[6px]"><i className="inline-block w-[12px] h-[2px] rounded-full" style={{ background: METRIC[sel].good ? "var(--accent)" : "var(--fg-2)" }} />This period</span>
+                  <span className="flex items-center gap-[6px]"><i className="inline-block w-[12px] border-t border-dashed" style={{ borderColor: "var(--faint)" }} />Previous</span>
+                  {METRIC[sel].limit != null && <span className="flex items-center gap-[6px]"><i className="inline-block w-[12px] border-t border-dashed" style={{ borderColor: "var(--danger)" }} />Healthy limit</span>}
+                </span>
+              )}
+            </div>
+            {sel === "sent" ? (
+              <VolumeChart stats={stats} days={days.length} height={240} />
+            ) : (
+              <TrendChart
+                points={days.map((d, i) => ({ day: d, value: rateSeries(days, sel)[i] ?? null }))}
+                prev={rateSeries(prevDays, sel)}
+                limit={METRIC[sel].limit}
+                label={METRIC[sel].label}
+                format={pct(METRIC[sel].digits)}
+                color={METRIC[sel].good ? "var(--accent)" : "var(--fg-2)"}
+                zoom={METRIC[sel].zoom}
+              />
+            )}
+          </div>
+        </>
       )}
-    </Section>
+    </section>
+  );
+}
+
+function chartCaption(k: MetricKey, n: number): string {
+  const per = n === 1 ? "today" : "per day";
+  switch (k) {
+    case "sent": return `Emails ${per}, split by what happened to them.`;
+    case "delivered": return `Share of sent email that reached the inbox server, ${per}.`;
+    case "bounce": return `Bounced ÷ sent, ${per}. Broadcasts auto-pause past their safety threshold.`;
+    case "complaint": return `Spam complaints ÷ delivered, ${per}. Gmail does not report these.`;
+    case "open": return `Unique human opens ÷ delivered, ${per}. Machine opens are filtered out.`;
+  }
+}
+
+function MetricBoardSkeleton() {
+  return (
+    <div aria-busy="true" aria-label="Loading metrics">
+      <div className="grid grid-cols-2 gap-1 md:[grid-template-columns:1.3fr_repeat(4,minmax(0,1fr))]">
+        {Array.from({ length: 5 }).map((_, i) => (
+          <div key={i} className={`py-3 ${i === 0 ? "col-span-2 md:col-span-1" : ""}`}>
+            <Skeleton w={72} h={11} i={i} /><Skeleton w={i === 0 ? 132 : 88} h={i === 0 ? 40 : 28} className="mt-2" i={i} /><Skeleton w={96} h={12} className="mt-2" i={i} />
+          </div>
+        ))}
+      </div>
+      <div className="mt-6 h-[240px] flex items-end gap-[4px]">
+        {Array.from({ length: 14 }).map((_, i) => <Skeleton key={i} i={i} h={`${30 + ((i * 37) % 60)}%`} className="flex-1" />)}
+      </div>
+    </div>
+  );
+}
+
+/* ---------- reputation (compact, right column) ---------- */
+
+function Reputation({ hs, loading, err, retry, autoPaused, suppressedToday }: {
+  hs?: HealthStats; loading: boolean; err: unknown; retry: () => void; autoPaused: number; suppressedToday: number;
+}) {
+  const tone = hs ? LEVEL_TONE[hs.level] : "muted";
+  return (
+    <section id="health" className="min-w-0 scroll-mt-6">
+      <div className="flex items-end justify-between gap-4 mb-3">
+        <h2 className="t-h2">Reputation</h2>
+        {hs && (
+          <span className="flex items-center gap-2 text-[12.5px] font-medium" style={{ color: tone === "muted" ? "var(--fg-2)" : TONE_COLOR[tone] }}>
+            <Dot tone={tone} />{LEVEL_LABEL[hs.level]}<span className="text-faint font-normal">· 7 days</span>
+          </span>
+        )}
+      </div>
+      {hs ? (
+        <>
+          <HealthLadder level={hs.level} bounceRate={hs.bounce_rate_7d} complaintRate={hs.complaint_rate_7d} sent7d={hs.sent_7d} delivered7d={hs.delivered_7d} />
+          <p className="mt-3 text-[12px] text-faint flex flex-wrap gap-x-2 gap-y-1">
+            <span><Num className="text-fg-2" value={autoPaused} /> auto-paused</span><span>·</span>
+            <span><Num className="text-fg-2" value={suppressedToday} /> suppressed today</span><span>·</span>
+            <span>broadcasts stop at Critical</span>
+          </p>
+        </>
+      ) : loading ? (
+        <div aria-busy="true"><Skeleton h={8} className="w-full" /><Skeleton h={11} w={260} className="mt-3" /><Skeleton h={12} w={200} className="mt-3" /></div>
+      ) : (
+        <ErrorState title="Couldn't load reputation" error={err} onRetry={retry} ghost={false} />
+      )}
+    </section>
   );
 }
 

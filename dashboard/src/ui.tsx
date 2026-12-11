@@ -22,7 +22,7 @@ export * from "./components/Brand";
 export * from "./components/MergeText";
 export { useQueryParam, setQuery, replaceRoute } from "./components/query";
 export { DataTable, useCursor, useBreakpoints, type Col, type DataTableProps, type Pagination } from "./Table";
-export { VolumeChart, AreaChart, RampChart, HealthLadder, Funnel, Legend, ChartTooltip, lastDays, dayLabel, rampHeadline } from "./Chart";
+export { VolumeChart, AreaChart, TrendChart, RampChart, HealthLadder, Funnel, Legend, ChartTooltip, lastDays, dayLabel, rampHeadline } from "./Chart";
 
 /** Stagger index for `.reveal` / `.row-in` (15ms steps, capped at 10). */
 export const stagger = (i: number): CSSProperties => ({ ["--i" as string]: i });

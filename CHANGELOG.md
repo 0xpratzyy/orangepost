@@ -18,6 +18,7 @@
 - Broadcast composer in two steps: Write (subject, preview text, body) then Send (audience, sender, timing, safety, advanced).
 - Broadcasts waiting for a send window or the next ramp day show a live countdown ("Starts in 14h 32m") instead of "Sending".
 - Simpler sidebar: Suppressions moved under Audience, Settings at the bottom.
+- Overview: the stat row is now a set of tabs driving one large chart (volume, or a daily rate with the previous period and the healthy limit). Reputation moved up beside recent emails.
 - Attachment fetching hardened: https only, public hosts, redirect checks, size and time limits.
 - Migrations 0011 to 0014 (send reliability, request logs, inbound, assets). Run `npm run deploy`, which migrates before deploying.
 - Domain onboarding from the dashboard (optional): connect a Cloudflare API token (`CF_API_TOKEN` secret or Settings, Advanced) and Add domain enables Email Sending, checks DNS, subscribes the `outbox-events` queue to `message.*` events and registers the domain, step by step and safe to retry. New `POST /domains/onboard`; `POST /domains` is unchanged. Without a token it shows `npm run setup -- --domain <name>`.
