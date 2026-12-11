@@ -95,7 +95,8 @@ function Detail({ b, reload, poll }: { b: Broadcast; reload: () => void; poll: n
   const health = useApi<HealthStats>(state === "paused" && o.pause.kind === "health" ? statsApi.healthPath() : null, 60000);
   const segments = useApi<List<Segment>>(segmentsApi.listPath());
   const topics = useApi<List<Topic>>(b.topic_id ? topicsApi.listPath() : null);
-  const segName = segments.data?.data.find((s) => s.id === (b.segment_id || b.audience_id))?.name;
+  const segIds = b.segment_ids?.length ? b.segment_ids : [b.segment_id || b.audience_id].filter(Boolean);
+  const segName = segIds.length ? segIds.map((id) => segments.data?.data.find((s) => s.id === id)?.name ?? id).join(", ") : undefined;
 
   const [tab, setTab] = useQueryParam("tab", "recipients");
   const [rtype, setRtype] = useQueryParam("type", "sent");
@@ -613,7 +614,7 @@ function settingsItems(b: Broadcast, segName?: string, topicName?: string, bounc
     { label: "Created", value: <Time value={b.created_at} absolute /> },
     { label: "From", value: b.from || null, span: true },
     { label: "Reply-to", value: b.reply_to?.length ? b.reply_to.join(", ") : null },
-    { label: "Segment", value: segName ?? (b.segment_id || null) },
+    { label: (b.segment_ids?.length ?? 0) > 1 ? "Segments" : "Segment", value: segName ?? null },
     { label: "Topic", value: topicName ?? (b.topic_id || "None") },
     { label: "Scheduled", value: b.scheduled_at ? <Time value={b.scheduled_at} absolute /> : null },
     { label: "Ramp", value: <span className="mono">{plan}</span> },

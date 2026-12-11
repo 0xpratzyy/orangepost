@@ -7,7 +7,7 @@ import {
 } from "../api";
 import { navigate } from "../router";
 import {
-  Button, Callout, ChipInput, Combobox, Dot, ErrorState, Field, Input, Menu, Modal, NotFound, Num, OfflineBand, RefreshEdge, Segmented,
+  Button, Callout, ChipInput, Combobox, MultiCombobox, Dot, ErrorState, Field, Input, Menu, Modal, NotFound, Num, OfflineBand, RefreshEdge, Segmented,
   Select, Skeleton, Tabs, Textarea, Toggle, healthColor, replaceRoute, toast, useOnline, useQueryParam, type MetaItem,
 } from "../ui";
 import { HtmlEditor, MergeMenu, type HtmlEditorHandle } from "../components/broadcast/HtmlEditor";
@@ -33,7 +33,7 @@ const SAMPLE: Partial<MergeVars> = { email: "imani.okafor@example.com", first_na
 
 interface DraftState {
   name: string; from: string; reply_to: string[]; subject: string; preview_text: string;
-  html: string; text: string | null; segment_id: string; topic_id: string | null; template_id: string | null;
+  html: string; text: string | null; segment_ids: string[]; topic_id: string | null; template_id: string | null;
   /** Visual editor document; null = hand-written HTML (or nothing yet). Saved with html in the same PATCH. */
   editor_json: EmailDoc | null;
 }
@@ -52,7 +52,7 @@ const CHECK_TAB: Record<string, PaneTab> = {
 function draftFrom(b: Broadcast): DraftState {
   return {
     name: b.name ?? "", from: b.from ?? "", reply_to: b.reply_to ?? [], subject: b.subject ?? "", preview_text: b.preview_text ?? "",
-    html: b.html ?? "", text: b.text ?? null, segment_id: b.segment_id || b.audience_id || "", topic_id: b.topic_id ?? null,
+    html: b.html ?? "", text: b.text ?? null, segment_ids: b.segment_ids?.length ? b.segment_ids : (b.segment_id || b.audience_id) ? [b.segment_id || b.audience_id] : [], topic_id: b.topic_id ?? null,
     template_id: b.outbox?.template_id ?? null,
     editor_json: parseEmailDoc(b.outbox?.editor_json ?? null),
   };
@@ -178,8 +178,12 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
     const d = domainOf(from);
     return d ? domains.find((x) => x.name.toLowerCase() === d) ?? null : null;
   }, [domains]);
-  const segment = segments.find((s) => s.id === draft.segment_id) ?? null;
-  const eligibleGuess = segment?.contacts_count ?? b.outbox.counts.total ?? 0;
+  const picked = segments.filter((s) => draft.segment_ids.includes(s.id));
+  const segment = picked[0] ?? null;
+  // Overlap between segments makes the plain sum an upper bound; the server count (below) dedupes.
+  const audience = useApi<{ segment_total: number; eligible: number }>(draft.segment_ids.length > 1 ? `/broadcasts/${encodeURIComponent(b.id)}/eligibility?segment_ids=${draft.segment_ids.map(encodeURIComponent).join(",")}` : null);
+  const pickedTotal = draft.segment_ids.length > 1 ? (audience.data?.segment_total ?? null) : (segment?.contacts_count ?? null);
+  const eligibleGuess = (draft.segment_ids.length > 1 ? audience.data?.eligible : segment?.contacts_count) ?? b.outbox.counts.total ?? 0;
   const initialDomain = domainFor(b.from ?? "");
   const isNew = (d: Domain | null) => !d || d.outbox?.warmup_day != null || (d.emails ?? 0) < 1000;
 
@@ -218,7 +222,8 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
       pacing_seconds: f.pacing >= 1 && f.pacing <= 3600 ? f.pacing : undefined,
       safety: f.safety,
     };
-    if (d.segment_id) body.segment_id = d.segment_id;
+    if (d.segment_ids.length > 1) body.segment_ids = d.segment_ids;
+    else if (d.segment_ids.length === 1) body.segment_id = d.segment_ids[0];
     if (contentTouched.current) { body.html = d.html || null; body.editor_json = d.editor_json; }
     if (b.outbox.state === "draft") body.draft = true;
     const planOk = !(f.mode === "gradual" && f.plan === "custom" && parseScheduleText(f.custom).error);
@@ -373,13 +378,13 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
 
   const [tabQ, setTabQ] = useQueryParam("tab");
   // Opens on Details for a fresh draft, on Content once the envelope and audience are filled in.
-  const defaultTab = useRef<PaneTab>(draft.from.trim() && draft.subject.trim() && draft.segment_id ? "content" : "details");
+  const defaultTab = useRef<PaneTab>(draft.from.trim() && draft.subject.trim() && draft.segment_ids.length ? "content" : "details");
   const tab: PaneTab = PANE_TABS.includes(tabQ as PaneTab) ? (tabQ as PaneTab) : defaultTab.current;
   const leftScroll = useRef<HTMLDivElement>(null);
   const goTab = (t: PaneTab) => { setTabQ(t); leftScroll.current?.scrollTo({ top: 0 }); };
   const serverTab = (t: PaneTab) => (serverChecks ?? []).some((c) => c.severity !== "ok" && CHECK_TAB[c.id] === t);
   const issues: Record<PaneTab, boolean> = {
-    details: !draft.subject.trim() || !draft.from.trim() || !draft.segment_id || serverTab("details"),
+    details: !draft.subject.trim() || !draft.from.trim() || !draft.segment_ids.length || serverTab("details"),
     content: !hasUnsub || unknownTags.length > 0 || size > GMAIL_CLIP || serverTab("content"),
     delivery: blockers.length > 0 || serverTab("delivery"),
   };
@@ -389,7 +394,7 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
 
   /* ---------- preview ---------- */
 
-  const previewContacts = useApi<List<ContactListItem>>(draft.segment_id ? contactsApi.listPath({ segment_id: draft.segment_id, limit: 5 }) : null);
+  const previewContacts = useApi<List<ContactListItem>>(draft.segment_ids.length ? contactsApi.listPath({ segment_id: draft.segment_ids[0], limit: 5 }) : null);
   const [asContact, setAsContact] = useState("");
   const [device, setDevice] = useState<Device>("desktop");
   const [theme, setTheme] = useState<Theme>("light");
@@ -523,7 +528,7 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
     { label: "Topic", value: topics.data?.data.find((t) => t.id === draft.topic_id)?.name ?? null },
     { label: "Subject", value: draft.subject || null, span: true },
     { label: "Preview", value: draft.preview_text || null, span: true },
-    { label: "Segment", value: segment ? <>{segment.name} · <Num>{total.toLocaleString("en-US")}</Num> will receive</> : null, span: true },
+    { label: picked.length > 1 ? "Segments" : "Segment", value: segment ? <>{picked.map((p) => p.name).join(", ")} · <Num>{total.toLocaleString("en-US")}</Num> will receive</> : null, span: true },
     { label: "Delivery", value: deliverySummary(form), span: true },
     { label: "Starts", value: schedIso ? <Num>{fmtWhenFull(new Date(schedIso), tz)}</Num> : "Now, after a 2-minute buffer", span: true },
   ];
@@ -592,16 +597,18 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
       <div className="grid gap-4">
         <Row label="To">
           {loadFail.segments ? <InlineLoadError what="segments" onRetry={loadFail.segments.reload} /> : (
-          <Combobox
-            label="Segment" value={draft.segment_id || null} placeholder="Pick a segment" searchPlaceholder="Search segments…" width={340}
-            onChange={(v) => { setEligible(null); setAsContact(""); edit({ segment_id: v }); }}
+          <MultiCombobox
+            label="Segments" values={draft.segment_ids} placeholder="Pick segments" searchPlaceholder="Search segments…" width={340}
+            onChange={(v) => { setEligible(null); setAsContact(""); edit({ segment_ids: v }); }}
             options={segments.map((s) => ({ value: s.id, label: s.name, meta: s.contacts_count != null ? s.contacts_count.toLocaleString("en-US") : undefined }))}
+            meta={draft.segment_ids.length > 1 && pickedTotal != null ? pickedTotal.toLocaleString("en-US") : undefined}
             empty={<>No segments yet. <a className="text-fg" href="#/audience/segments">Create one →</a></>}
           />
           )}
           {segment && (
             <p className="mono text-[12px] text-muted mt-[6px]">
-              {(segment.contacts_count ?? 0).toLocaleString("en-US")} contacts{eligible != null && <> · <span className="text-fg-2">{eligible.toLocaleString("en-US")} will receive</span></>}
+              {pickedTotal == null ? <span className="skeleton inline-block align-middle w-[64px] h-[10px]" /> : <>{pickedTotal.toLocaleString("en-US")} contacts</>}
+              {picked.length > 1 && <span className="font-sans text-faint"> across {picked.length} segments, counted once</span>}{eligible != null && <> · <span className="text-fg-2">{eligible.toLocaleString("en-US")} will receive</span></>}
               {eligible == null && <span className="font-sans text-faint"> · unsubscribed and suppressed are removed at review</span>}
             </p>
           )}
@@ -805,7 +812,7 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
       </div>
 
       <ReviewDrawer
-        open={review} onClose={() => setReview(false)} broadcastId={id} recap={recap} eligibleFallback={eligible ?? segment?.contacts_count ?? null}
+        open={review} onClose={() => setReview(false)} broadcastId={id} recap={recap} eligibleFallback={eligible ?? pickedTotal}
         firstBatch={firstBatchLine} scheduledAt={schedIso} gradual={form.mode === "gradual"}
         beforeLaunch={flush} onAddUnsubscribe={() => { if (!readOnly) addUnsubscribe(); }}
         onLaunched={(r) => { setEligible(r.eligible); onLaunched(); }}

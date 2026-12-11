@@ -201,6 +201,13 @@ export async function loadSegmentMember(db: D1Database, segmentId: string, alias
   return segmentMemberQuery({ id: segmentId, filter: row?.filter ?? null }, alias);
 }
 
+/** Membership in any of several segments (OR). A contact in two of them still counts once: callers query `contacts`. */
+export async function loadSegmentsMember(db: D1Database, segmentIds: string[], alias = "c"): Promise<Compiled> {
+  if (segmentIds.length === 1) return loadSegmentMember(db, segmentIds[0]!, alias);
+  const parts = await Promise.all(segmentIds.map((id) => loadSegmentMember(db, id, alias)));
+  return { sql: `(${parts.map((p) => `(${p.sql})`).join(" OR ")})`, args: parts.flatMap((p) => p.args) };
+}
+
 /** Count of contacts matching a filter, how many of them can receive broadcasts, and a few sample emails. */
 export async function previewFilter(db: D1Database, filter: SegmentFilter, sample = 5): Promise<{ count: number; subscribed_count: number; sample: string[] }> {
   const m = compileFilter(filter);

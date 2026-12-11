@@ -5,7 +5,7 @@ import { emitWebhook } from "./events";
 import { buildFooter, composeMessage, hasUnsubscribeTag } from "./footer";
 import { renderMergeTags, type MergeVars, type PropertyValue } from "./merge";
 import { getPublicUrl } from "./public-url";
-import { loadSegmentMember } from "./segment-filter";
+import { loadSegmentsMember } from "./segment-filter";
 import { DEFAULT_DAY_GAP_HOURS, localDate, plannedForDay, projectRamp, type DomainCaps, type RampConfig, type RampProjection, type ScheduleItem } from "./ramp";
 import { bounceSeen, evaluateAll, hardStopAcknowledged, pendingHardStop, rates, SEVERE_HEALTH, unacknowledged, type AckCounts, type PauseKind, type SafetyVerdict, type ThresholdPreset } from "./safety";
 import { sendPauseAlert } from "./alerts";
@@ -27,6 +27,8 @@ export interface BroadcastRow {
   id: string;
   audience_id: string;
   segment_id: string | null;
+  /** JSON array when the broadcast targets more than one segment (0016). */
+  segment_ids?: string | null;
   topic_id: string | null;
   name: string;
   from_addr: string;
@@ -332,6 +334,7 @@ export function serializeBroadcast(b: BroadcastRow) {
     name: b.name,
     audience_id: b.segment_id ?? (b.audience_id || null),
     segment_id: b.segment_id ?? (b.audience_id || null),
+    segment_ids: segmentsOf(b),
     topic_id: b.topic_id,
     from: b.from_addr,
     subject: b.subject,
@@ -418,6 +421,7 @@ export function serializeBroadcastListItem(b: BroadcastRow) {
     name: full.name,
     audience_id: full.audience_id,
     segment_id: full.segment_id,
+    segment_ids: full.segment_ids,
     status: full.status,
     created_at: full.created_at,
     scheduled_at: full.scheduled_at,
@@ -467,12 +471,26 @@ export interface Eligibility {
   eligible: number;
 }
 
+/** Every segment the broadcast targets: segment_ids when set, else the single segment_id (or legacy audience_id). */
+export function segmentsOf(b: Pick<BroadcastRow, "segment_id" | "audience_id"> & { segment_ids?: string | null }): string[] {
+  const many = json<unknown>(b.segment_ids ?? null, null);
+  if (Array.isArray(many)) {
+    const ids = [...new Set(many.filter((x): x is string => typeof x === "string" && !!x))];
+    if (ids.length) return ids;
+  }
+  const one = b.segment_id ?? (b.audience_id || null);
+  return one ? [one] : [];
+}
+
+const segList = (s: string | string[] | null): string[] => (Array.isArray(s) ? s.filter(Boolean) : s ? [s] : []);
+
 /** "533 contacts · 4 unsubscribed · 2 suppressed · 527 will receive" for a segment (+ optional topic). */
-export async function eligibility(env: Env, segmentId: string | null, topicId: string | null): Promise<Eligibility> {
+export async function eligibility(env: Env, segment: string | string[] | null, topicId: string | null): Promise<Eligibility> {
   const zero = { segment_total: 0, unsubscribed: 0, suppressed: 0, topic_excluded: 0, eligible: 0 };
-  if (!segmentId) return zero;
+  const ids = segList(segment);
+  if (!ids.length) return zero;
   const rule = await topicRule(env, topicId);
-  const member = await loadSegmentMember(env.DB, segmentId); // static lookup or the segment's filter
+  const member = await loadSegmentsMember(env.DB, ids); // static lookups or the segments' filters, OR-ed
   const row = await env.DB.prepare(
     `SELECT COUNT(*) AS total,
             COALESCE(SUM(CASE WHEN c.unsubscribed = 1 THEN 1 ELSE 0 END), 0) AS unsubscribed,
@@ -498,11 +516,11 @@ export async function eligibility(env: Env, segmentId: string | null, topicId: s
 /** Eligible contacts in send order (priority, then newest), for the snapshot and preflight list checks. */
 export async function eligibleContacts(
   env: Env,
-  segmentId: string,
+  segment: string | string[],
   topicId: string | null,
 ): Promise<{ id: string; email: string; first_name: string | null; last_name: string | null; priority: number; properties: string | null }[]> {
   const rule = await topicRule(env, topicId);
-  const member = await loadSegmentMember(env.DB, segmentId);
+  const member = await loadSegmentsMember(env.DB, segList(segment));
   const { results } = await env.DB.prepare(
     `SELECT c.id, c.email, c.first_name, c.last_name, c.priority, c.properties
        FROM contacts c
@@ -550,14 +568,15 @@ export async function launchBroadcast(env: Env, broadcastId: string, actor: Acto
   let b = await requireBroadcast(env, broadcastId);
   if (b.status !== "scheduled" && b.status !== "draft")
     throw new ApiError(422, "validation_error", `Only draft or scheduled broadcasts can be launched (this one is ${b.status})`);
-  const segmentId = b.segment_id ?? (b.audience_id || null);
+  const segmentIds = segmentsOf(b);
+  const segmentId = segmentIds[0] ?? null;
   if (!segmentId) throw new ApiError(422, "validation_error", "Broadcast has no segment_id");
   b = await resolveTemplateContent(env, b);
   if (!b.html && !b.text) throw new ApiError(422, "validation_error", "Broadcast needs html or text before sending");
   if (!b.subject?.trim()) throw new ApiError(422, "validation_error", "Broadcast needs a subject before sending");
   if (!b.from_addr?.trim()) throw new ApiError(422, "validation_error", "Broadcast needs a from address before sending");
 
-  const contacts = await eligibleContacts(env, segmentId, b.topic_id);
+  const contacts = await eligibleContacts(env, segmentIds, b.topic_id);
   const ts = now();
   const CHUNK = 50;
   for (let i = 0; i < contacts.length; i += CHUNK) {
@@ -585,7 +604,7 @@ export async function launchBroadcast(env: Env, broadcastId: string, actor: Acto
   if (!flip.meta.changes) return (await getBroadcast(env, b.id))!;
 
   const launched = (await getBroadcast(env, b.id))!;
-  await logBroadcastEvent(env, b.id, "launched", actor, null, { total, segment_id: segmentId, topic_id: b.topic_id });
+  await logBroadcastEvent(env, b.id, "launched", actor, null, { total, segment_id: segmentId, segment_ids: segmentIds, topic_id: b.topic_id });
   await emitWebhook(env, "broadcast.started", { id: b.id, name: b.name, segment_id: segmentId, total });
   if (total === 0) {
     await completeBroadcast(env, launched, "No eligible recipients");
@@ -968,14 +987,14 @@ export async function duplicateBroadcast(env: Env, id: string, actor: Actor): Pr
   const ts = now();
   const name = `${b.name} (copy)`.slice(0, 70);
   await env.DB.prepare(
-    `INSERT INTO broadcasts (id, audience_id, segment_id, topic_id, name, from_addr, reply_to, subject, preview_text, html, text,
+    `INSERT INTO broadcasts (id, audience_id, segment_id, segment_ids, topic_id, name, from_addr, reply_to, subject, preview_text, html, text,
        template_id, template_variables, editor_json, status, warmup_schedule, daily_cap, ramp_mode, ramp_start, ramp_multiplier, pacing_seconds,
        threshold_preset, max_bounce_rate, max_complaint_rate, min_sample, pause_on_complaint, pause_on_bounce, day_gap_hours, hourly_cap, window_start, window_end, window_tz,
        created_via, content_updated_at, created_at, updated_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   )
     .bind(
-      newId, b.audience_id, b.segment_id, b.topic_id, name, b.from_addr, b.reply_to, b.subject, b.preview_text, b.html, b.text,
+      newId, b.audience_id, b.segment_id, b.segment_ids ?? null, b.topic_id, name, b.from_addr, b.reply_to, b.subject, b.preview_text, b.html, b.text,
       b.template_id, b.template_variables, b.editor_json ?? null, b.warmup_schedule, b.daily_cap, b.ramp_mode, b.ramp_start, b.ramp_multiplier, b.pacing_seconds,
       b.threshold_preset, b.max_bounce_rate, b.max_complaint_rate, b.min_sample, b.pause_on_complaint, b.pause_on_bounce ?? 1, b.day_gap_hours ?? DEFAULT_DAY_GAP_HOURS,
       b.hourly_cap, b.window_start, b.window_end, b.window_tz,
@@ -1252,7 +1271,7 @@ export async function rampProjectionFor(env: Env, b: BroadcastRow): Promise<Ramp
   const tz = safeTz(b.window_tz);
   const launched = !["draft", "scheduled"].includes(b.status);
   if (!launched) {
-    const el = await eligibility(env, b.segment_id ?? (b.audience_id || null), b.topic_id).catch(() => null);
+    const el = await eligibility(env, segmentsOf(b), b.topic_id).catch(() => null);
     const total = el?.eligible ?? 0;
     const start = b.scheduled_at ?? new Date().toISOString();
     return { ...projectRamp(total, cfg, start, tz, await domainCapsFor(env, b.from_addr), { dayGapHours: b.day_gap_hours, timing: b }), eligible: total };

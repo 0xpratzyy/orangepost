@@ -196,3 +196,68 @@ export function Combobox({ value, onChange, options, placeholder = "Select…", 
     </Popover>
   );
 }
+
+/** Multi-select variant: options toggle and the popover stays open. The trigger lists the picked labels. */
+export function MultiCombobox({ values, onChange, options, placeholder = "Select…", label, searchPlaceholder = "Search…", empty = "Nothing matches.", width = 320, invalid, disabled, meta }: {
+  values: string[]; onChange: (v: string[]) => void; options: ComboOption[]; placeholder?: string; label: string;
+  searchPlaceholder?: string; empty?: ReactNode; width?: number; invalid?: boolean; disabled?: boolean; meta?: ReactNode;
+}) {
+  const [q, setQ] = useState("");
+  const [idx, setIdx] = useState(0);
+  const id = useId();
+  const picked = values.map((v) => options.find((o) => o.value === v)).filter((o): o is ComboOption => !!o);
+  const list = useMemo(() => {
+    const n = q.trim().toLowerCase();
+    return n ? options.filter((o) => `${o.label} ${o.description ?? ""}`.toLowerCase().includes(n)) : options;
+  }, [q, options]);
+  useEffect(() => setIdx(0), [q]);
+  const toggle = (v: string) => onChange(values.includes(v) ? values.filter((x) => x !== v) : [...values, v]);
+  const shown = meta ?? (picked.length === 1 ? picked[0]!.meta : null);
+  return (
+    <Popover
+      width={width}
+      trigger={({ open, toggle: t }) => (
+        <button
+          type="button" className="input flex items-center gap-2 text-left" aria-haspopup="listbox" aria-expanded={open} aria-label={label}
+          aria-invalid={invalid || undefined} disabled={disabled} onClick={t} style={{ minWidth: 180 }}
+        >
+          <span className={`flex-1 truncate ${picked.length ? "text-fg" : "text-faint"}`}>{picked.length ? picked.map((o) => o.label).join(", ") : placeholder}</span>
+          {shown != null && <span className="mono text-[12px] text-faint">{shown}</span>}
+          <CaretDown size={12} className="text-muted flex-none" />
+        </button>
+      )}
+    >
+      {() => (
+        <div
+          onKeyDown={(e) => {
+            if (e.key === "ArrowDown") { e.preventDefault(); setIdx((i) => Math.min(list.length - 1, i + 1)); }
+            else if (e.key === "ArrowUp") { e.preventDefault(); setIdx((i) => Math.max(0, i - 1)); }
+            else if (e.key === "Enter") { e.preventDefault(); const o = list[idx]; if (o) toggle(o.value); }
+          }}
+        >
+          <div className="flex items-center gap-2 h-[40px] px-3 border-b border-line">
+            <MagnifyingGlass size={14} className="text-muted flex-none" />
+            <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={searchPlaceholder} className="flex-1 bg-transparent outline-none text-[13px] placeholder:text-faint" aria-controls={id} />
+          </div>
+          <div id={id} role="listbox" aria-multiselectable="true" className="p-1 max-h-[280px] overflow-y-auto thin-scroll">
+            {list.length === 0 && <p className="px-3 py-6 text-[13px] text-muted">{empty}</p>}
+            {list.map((o, i) => {
+              const on = values.includes(o.value);
+              return (
+                <button
+                  key={o.value} type="button" role="option" aria-selected={on} className="menu-item !h-[36px]" data-active={i === idx || undefined}
+                  onMouseEnter={() => setIdx(i)} onClick={() => toggle(o.value)}
+                >
+                  <span className={`w-4 h-4 flex-none grid place-items-center rounded-[4px] border ${on ? "bg-accent border-accent text-accent-ink" : "border-line-strong"}`}>{on && <Check size={11} weight="bold" />}</span>
+                  <span className="flex-1 min-w-0"><span className="block truncate">{o.label}</span></span>
+                  {o.meta != null && <span className="mono text-[12px] text-faint">{o.meta}</span>}
+                </button>
+              );
+            })}
+          </div>
+          {values.length > 1 && <p className="border-t border-line px-3 py-2 text-[12px] text-muted">Someone in more than one segment gets it once.</p>}
+        </div>
+      )}
+    </Popover>
+  );
+}

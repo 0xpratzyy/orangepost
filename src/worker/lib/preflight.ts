@@ -8,6 +8,7 @@ import {
   getBroadcast,
   isPublicHttps,
   latestAccountHealth,
+  segmentsOf,
   type BroadcastRow,
 } from "./broadcasts";
 import { emailTypoSuggestion, isRoleAddress, normalizeEmail } from "./contacts";
@@ -176,7 +177,8 @@ export async function runPreflight(env: Env, broadcastId: string, opts: { public
 export async function runPreflightFor(env: Env, b: BroadcastRow, opts: { publicUrl?: string | null } = {}): Promise<PreflightResult> {
   const checks: PreflightCheck[] = [];
   const gradual = b.ramp_mode !== "none";
-  const segmentId = b.segment_id ?? (b.audience_id || null);
+  const segmentIds = segmentsOf(b);
+  const segmentId = segmentIds[0] ?? null;
 
   // ---------------------------------------------------------------- critical, not overridable
   const publicUrl = opts.publicUrl !== undefined ? opts.publicUrl : await getPublicUrl(env);
@@ -195,7 +197,7 @@ export async function runPreflightFor(env: Env, b: BroadcastRow, opts: { publicU
 
   let audience = { segment_total: 0, unsubscribed: 0, suppressed: 0, topic_excluded: 0, eligible: 0 };
   try {
-    audience = await eligibility(env, segmentId, b.topic_id);
+    audience = await eligibility(env, segmentIds, b.topic_id);
   } catch {
     // unknown topic etc. → 0 eligible
   }
@@ -427,7 +429,7 @@ export async function runPreflightFor(env: Env, b: BroadcastRow, opts: { publicU
   let contacts: { email: string }[] = [];
   if (segmentId) {
     try {
-      contacts = await eligibleContacts(env, segmentId, b.topic_id);
+      contacts = await eligibleContacts(env, segmentIds, b.topic_id);
     } catch {
       contacts = [];
     }

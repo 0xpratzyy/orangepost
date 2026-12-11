@@ -84,7 +84,7 @@ export default function Broadcasts() {
   const rows = useMemo(() => {
     if (!src.data) return undefined;
     const n = q.trim().toLowerCase();
-    let r = src.data.data.filter((b) => (!n || `${b.name} ${b.subject ?? ""}`.toLowerCase().includes(n)) && (!seg || b.segment_id === seg || b.audience_id === seg));
+    let r = src.data.data.filter((b) => (!n || `${b.name} ${b.subject ?? ""}`.toLowerCase().includes(n)) && (!seg || b.segment_id === seg || b.audience_id === seg || !!b.segment_ids?.includes(seg)));
     if (sort) {
       const val = (b: Row): string | number => {
         const c = b.outbox?.counts;
@@ -123,7 +123,11 @@ export default function Broadcasts() {
       ),
     },
     { id: "status", head: "Status", w: "112px", hideBelow: "md", cell: (b) => <BroadcastBadge state={stateOf(b)} pauseKind={b.outbox?.pause?.kind} title={b.outbox?.pause?.reason ?? undefined} /> },
-    { id: "segment", head: "Segment", w: "minmax(0, 1fr)", hideBelow: "lg", cell: (b) => <span className="text-fg-2 truncate block">{segName.get(b.segment_id || b.audience_id) ?? <span className="text-faint font-sans">—</span>}</span> },
+    { id: "segment", head: "Segment", w: "minmax(0, 1fr)", hideBelow: "lg", cell: (b) => {
+      const ids = b.segment_ids?.length ? b.segment_ids : [b.segment_id || b.audience_id];
+      const names = ids.map((id) => segName.get(id)).filter(Boolean);
+      return <span className="text-fg-2 truncate block">{names.length ? names.join(", ") : <span className="text-faint font-sans">—</span>}</span>;
+    } },
     { id: "recipients", head: "Recipients", w: "96px", right: true, mono: true, hideBelow: "md", sortable: true, cell: (b) => (b.outbox?.counts.total ? b.outbox.counts.total.toLocaleString("en-US") : <span className="text-faint font-sans">—</span>) },
     { id: "delivered", head: "Delivered", w: "88px", right: true, mono: true, hideBelow: "md", sortable: true, cell: (b) => rate(b.outbox?.counts.delivered ?? 0, b.outbox?.counts.sent ?? 0) },
     { id: "opened", head: "Opened", w: "80px", right: true, mono: true, hideBelow: "xl", sortable: true, cell: (b) => rate(b.outbox?.counts.opened ?? 0, b.outbox?.counts.delivered ?? 0) },

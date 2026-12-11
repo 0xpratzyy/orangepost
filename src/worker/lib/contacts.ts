@@ -1,5 +1,6 @@
 import type { Env } from "../env";
 import { ApiError } from "../errors";
+import { isProviderCountryDomain } from "./address";
 import { CsvError, countRecords, parseCsv, parseRows } from "./csv";
 import * as eventsLib from "./events";
 import type { PropertyValue } from "./merge";
@@ -120,7 +121,7 @@ export function emailTypoSuggestion(email: string): string | null {
   const at = email.lastIndexOf("@");
   if (at < 0) return null;
   const domain = email.slice(at + 1);
-  if (CONSUMER_SET.has(domain) || domain.length < 5) return null;
+  if (CONSUMER_SET.has(domain) || domain.length < 5 || isProviderCountryDomain(domain)) return null;
   let best: string | null = null;
   let bestD = 3;
   for (const d of CONSUMER_DOMAINS) {

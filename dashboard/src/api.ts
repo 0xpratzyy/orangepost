@@ -198,13 +198,15 @@ export interface BroadcastOutbox {
 export interface Broadcast {
   id: string; object: "broadcast"; name: string;
   segment_id: string; audience_id: string; topic_id: string | null;
+  /** [ext] every targeted segment (first = segment_id) */
+  segment_ids?: string[];
   from: string; subject: string; reply_to: string[] | null; preview_text: string | null;
   html: string | null; text: string | null;
   status: BroadcastStatus; created_at: string; scheduled_at: string | null; sent_at: string | null;
   outbox: BroadcastOutbox;
 }
 export interface BroadcastListItem {
-  id: string; object?: "broadcast"; name: string; audience_id: string; segment_id: string; status: BroadcastStatus;
+  id: string; object?: "broadcast"; name: string; audience_id: string; segment_id: string; segment_ids?: string[]; status: BroadcastStatus;
   created_at: string; scheduled_at: string | null; sent_at: string | null; topic_id: string | null;
   subject?: string; from?: string;
   outbox?: { state: BroadcastState; counts: BroadcastCounts; pause?: BroadcastOutbox["pause"]; rates?: BroadcastOutbox["rates"]; ramp?: BroadcastOutbox["ramp"]; created_via?: "api" | "dashboard" };
@@ -212,7 +214,7 @@ export interface BroadcastListItem {
 /** day_gap_hours: minimum hours between ramp days (0-48); a warmup with only this field keeps the ramp. */
 export interface WarmupInput { mode: RampMode; start?: number; multiplier?: number; schedule?: (number | "rest")[]; daily_cap?: number; day_gap_hours?: number }
 export interface BroadcastInput {
-  segment_id?: string; audience_id?: string; from?: string; subject?: string; reply_to?: string | string[];
+  segment_id?: string; segment_ids?: string[]; audience_id?: string; from?: string; subject?: string; reply_to?: string | string[];
   preview_text?: string | null; html?: string | null; text?: string | null; name?: string; topic_id?: string | null;
   send?: boolean; scheduled_at?: string | null; draft?: boolean; template_id?: string | null;
   /** Visual editor document ({version: 1, ...}, < 1 MB) or null to detach. Stored only; html is what sends. */

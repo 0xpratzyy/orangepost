@@ -19,6 +19,7 @@ import {
   safeTz,
   sendBroadcastTest,
   serializeBroadcast,
+  segmentsOf,
   serializeBroadcastListItem,
   type BroadcastRow,
 } from "../lib/broadcasts";
@@ -75,7 +76,7 @@ function intIn(v: unknown, name: string, min: number, max: number): number {
 const EMAILISH = /@[^\s@>]+\.[^\s@>]+>?\s*$/;
 
 const CONTENT_KEYS = ["subject", "html", "text", "preview_text", "template_id", "template_variables", "editor_json"] as const;
-const AUDIENCE_KEYS = ["segment_id", "audience_id", "topic_id", "from", "reply_to"] as const;
+const AUDIENCE_KEYS = ["segment_id", "segment_ids", "audience_id", "topic_id", "from", "reply_to"] as const;
 const DELIVERY_KEYS = ["warmup", "safety", "window", "hourly_cap", "pacing_seconds"] as const;
 
 /** `warmup` that only carries `day_gap_hours`: changes the gap and keeps the ramp as it is. */
@@ -99,17 +100,34 @@ async function columnsFromBody(
 
   if (has(body, "name")) cols.name = str(body.name, "name", { max: 200 })!.trim() || "Untitled broadcast";
 
-  const seg = has(body, "segment_id") ? body.segment_id : has(body, "audience_id") ? body.audience_id : undefined;
-  if (seg !== undefined) {
-    if (seg === null || seg === "") {
-      cols.segment_id = null;
-      cols.audience_id = "";
-    } else {
-      const id = str(seg, "segment_id", { max: 100 })!;
-      const exists = await env.DB.prepare("SELECT id FROM segments WHERE id = ?").bind(id).first<{ id: string }>();
-      if (!exists) throw invalid("segment_id does not match any segment");
-      cols.segment_id = id;
-      cols.audience_id = id;
+  // [ext] segment_ids: several segments, sent once per contact. segment_id alone means just that one.
+  if (has(body, "segment_ids") && body.segment_ids !== null) {
+    if (!Array.isArray(body.segment_ids)) throw invalid("segment_ids must be an array of segment ids");
+    const ids = [...new Set(body.segment_ids.map((v, i) => str(v, `segment_ids[${i}]`, { max: 100 })!.trim()).filter(Boolean))];
+    if (ids.length > 20) throw invalid("segment_ids can hold at most 20 segments");
+    if (ids.length) {
+      const { results } = await env.DB.prepare("SELECT id FROM segments WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(ids)).all<{ id: string }>();
+      const found = new Set(results.map((r) => r.id));
+      const missing = ids.find((id) => !found.has(id));
+      if (missing) throw invalid(`segment_ids: ${missing} does not match any segment`);
+    }
+    cols.segment_id = ids[0] ?? null;
+    cols.audience_id = ids[0] ?? "";
+    cols.segment_ids = ids.length > 1 ? JSON.stringify(ids) : null;
+  } else {
+    const seg = has(body, "segment_id") ? body.segment_id : has(body, "audience_id") ? body.audience_id : undefined;
+    if (seg !== undefined) {
+      cols.segment_ids = null;
+      if (seg === null || seg === "") {
+        cols.segment_id = null;
+        cols.audience_id = "";
+      } else {
+        const id = str(seg, "segment_id", { max: 100 })!;
+        const exists = await env.DB.prepare("SELECT id FROM segments WHERE id = ?").bind(id).first<{ id: string }>();
+        if (!exists) throw invalid("segment_id does not match any segment");
+        cols.segment_id = id;
+        cols.audience_id = id;
+      }
     }
   }
   if (has(body, "topic_id")) {
@@ -237,7 +255,7 @@ broadcasts.post("/", async (c) => {
   const send = body.send === true;
   if (has(body, "scheduled_at") && !send) throw invalid("scheduled_at is only valid together with send: true");
   if (!draft || send) {
-    if (!has(body, "segment_id") && !has(body, "audience_id")) throw invalid("segment_id is required");
+    if (!has(body, "segment_id") && !has(body, "audience_id") && !(Array.isArray(body.segment_ids) && body.segment_ids.length)) throw invalid("segment_id is required");
     if (!has(body, "from")) throw invalid("from is required");
     if (!has(body, "subject")) throw invalid("subject is required");
     if (typeof body.subject === "string" && !body.subject.trim()) throw invalid("subject is required");
@@ -327,8 +345,8 @@ broadcasts.get("/", async (c) => {
   }
   const segment = c.req.query("segment_id") ?? c.req.query("audience_id");
   if (segment) {
-    where.push("COALESCE(segment_id, audience_id) = ?");
-    args.push(segment);
+    where.push("(COALESCE(segment_id, audience_id) = ? OR EXISTS (SELECT 1 FROM json_each(COALESCE(segment_ids, '[]')) j WHERE j.value = ?))");
+    args.push(segment, segment);
   }
   const q = c.req.query("q");
   if (q) {
@@ -345,7 +363,8 @@ broadcasts.post("/ramp-preview", async (c) => {
   const cfg = validateRampConfig(body.warmup ?? null);
   let total: number;
   if (body.total !== undefined) total = intIn(body.total, "total", 0, 10_000_000);
-  else if (typeof body.segment_id === "string") total = (await eligibility(c.env, body.segment_id, typeof body.topic_id === "string" ? body.topic_id : null)).eligible;
+  else if (Array.isArray(body.segment_ids) || typeof body.segment_id === "string")
+    total = (await eligibility(c.env, Array.isArray(body.segment_ids) ? body.segment_ids.filter((x): x is string => typeof x === "string") : (body.segment_id as string), typeof body.topic_id === "string" ? body.topic_id : null)).eligible;
   else throw invalid("total (or segment_id) is required");
   const tz = typeof body.tz === "string" ? safeTz(body.tz) : "UTC";
   const start = typeof body.start_at === "string" && body.start_at ? (parseSchedule(body.start_at) ?? new Date().toISOString()) : new Date().toISOString();
@@ -382,6 +401,8 @@ broadcasts.patch("/:id", async (c) => {
         case "segment_id":
         case "audience_id":
           return v !== cur.segment_id;
+        case "segment_ids":
+          return JSON.stringify(Array.isArray(v) ? v : []) !== JSON.stringify(cur.segment_ids);
         case "from":
           return v !== cur.from;
         case "reply_to":
@@ -445,7 +466,7 @@ broadcasts.post("/:id/send", async (c) => {
   const b = await requireBroadcast(c.env, id);
   const body = await readBody(c);
   if (b.status !== "draft" && b.status !== "scheduled") throw invalid(`Only draft or scheduled broadcasts can be sent (this one is ${b.status})`);
-  if (!(b.segment_id ?? b.audience_id)) throw invalid("segment_id is required before sending");
+  if (!segmentsOf(b).length) throw invalid("segment_id is required before sending");
   if (!b.from_addr?.trim()) throw invalid("from is required before sending");
   if (!b.subject?.trim()) throw invalid("subject is required before sending");
   await preflightGate(c, b, body.override);
@@ -538,7 +559,8 @@ broadcasts.get("/:id/ramp", async (c) => {
 // [ext] "533 contacts · 4 unsubscribed · 2 suppressed · 527 will receive" (?segment_id&topic_id override the saved ones).
 broadcasts.get("/:id/eligibility", async (c) => {
   const b = await requireBroadcast(c.env, c.req.param("id"));
-  const seg = c.req.query("segment_id") ?? b.segment_id ?? (b.audience_id || null);
+  const many = c.req.query("segment_ids");
+  const seg = many !== undefined ? many.split(",").map((x) => x.trim()).filter(Boolean) : (c.req.query("segment_id") ?? segmentsOf(b));
   const topic = c.req.query("topic_id") ?? b.topic_id;
   return c.json({ object: "eligibility", ...(await eligibility(c.env, seg, topic || null)) });
 });

@@ -3,10 +3,11 @@
 ## Unreleased
 
 - Broadcasts: gradual warmup ramp, send windows, pacing, a circuit breaker, per-recipient retries and launch preflight checks.
+- Broadcasts can target several segments (`segment_ids`); a contact in more than one gets it once.
 - Safety: auto-pause on bounce and complaint thresholds, a hard stop, account and domain health levels, `HARD_SUSPEND`.
 - Domains: warmup schedules, health and per-domain tracking settings.
 - Unsubscribe: `List-Unsubscribe` and `List-Unsubscribe-Post` headers, a hosted preference page with topics.
-- Audience: contacts, segments (including dynamic filter segments), topics, contact properties, CSV import and export, suppressions.
+- Audience: contacts, segments (including dynamic filter segments), topics, contact properties, CSV import and export, suppressions. Typo checks accept provider country domains (outlook.dk, hotmail.co.uk).
 - Templates with versions, and a visual email editor with image upload stored in D1 (`/assets`, `/a/:file`).
 - Inbound email through Cloudflare Email Routing: `email()` handler, `GET /emails/receiving`, `email.received` webhook event.
 - Request logs (`GET /logs`, kept 30 days) and usage (`GET /usage`).

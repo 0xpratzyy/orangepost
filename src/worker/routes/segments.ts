@@ -39,7 +39,7 @@ export const SEGMENT_STATS_SELECT = `s.id, s.name, s.filter, s.created_at,
   (SELECT COUNT(*) FROM contact_segments cs WHERE cs.segment_id = s.id) AS contacts_count,
   (SELECT COUNT(*) FROM contact_segments cs JOIN contacts c ON c.id = cs.contact_id
      WHERE cs.segment_id = s.id AND c.unsubscribed = 0 AND NOT EXISTS (SELECT 1 FROM suppressions x WHERE x.email = c.email)) AS subscribed_count,
-  (SELECT COUNT(*) FROM broadcasts b WHERE COALESCE(b.segment_id, b.audience_id) = s.id) AS broadcasts_count`;
+  (SELECT COUNT(*) FROM broadcasts b WHERE COALESCE(b.segment_id, b.audience_id) = s.id OR EXISTS (SELECT 1 FROM json_each(COALESCE(b.segment_ids, '[]')) j WHERE j.value = s.id)) AS broadcasts_count`;
 
 type SegmentStatsRow = SegmentRow & { contacts_count: number; subscribed_count: number; broadcasts_count: number };
 
@@ -97,7 +97,7 @@ export async function createSegment(db: D1Database, name: string, filter?: unkno
 export async function deleteSegment(db: D1Database, id: string): Promise<void> {
   const busy = await db
     .prepare(
-      `SELECT id, name, status FROM broadcasts WHERE COALESCE(segment_id, audience_id) = ? AND status IN ('scheduled', 'running', 'paused') LIMIT 1`,
+      `SELECT id, name, status FROM broadcasts WHERE (COALESCE(segment_id, audience_id) = ?1 OR EXISTS (SELECT 1 FROM json_each(COALESCE(segment_ids, '[]')) j WHERE j.value = ?1)) AND status IN ('scheduled', 'running', 'paused') LIMIT 1`,
     )
     .bind(id)
     .first<{ id: string; name: string; status: string }>();
