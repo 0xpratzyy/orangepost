@@ -1,4 +1,5 @@
 import type { CfEmailMessage, Env } from "../env";
+import { effectiveTracking } from "./tracking-flags";
 import { ApiError, fromCloudflareError } from "../errors";
 import { addressEmail, domainOf, parseAddress } from "./address";
 import { resolveAttachments } from "./attachments";
@@ -8,6 +9,7 @@ import { renderMergeTags, type PropertyValue } from "./merge";
 import { parseSchedule, sendEmailSchema, type SendEmailInput } from "./schema";
 import { getPublicUrl } from "./public-url";
 import { injectTracking } from "./tracking";
+import { emailWentOut, retryAsync } from "./send-reliability";
 import { json, now, sha256Hex, toArray } from "./util";
 
 export interface SendContext {
@@ -17,6 +19,8 @@ export interface SendContext {
   broadcastId?: string | null;
   /** Domain id an API key is scoped to (api_keys.domain_id); the From domain must match. */
   domainId?: string | null;
+  /** Outbox's own mail (pause alerts, setup and settings test sends): exempt from HARD_SUSPEND. */
+  system?: boolean;
 }
 
 /** What createEmailDetailed did with the request. */
@@ -84,6 +88,22 @@ export function validate(body: unknown): SendEmailInput {
   if (!subject.trim()) throw new ApiError(422, "validation_error", "subject: Too small: expected string to have >=1 characters");
   if (subject !== input.subject) input = { ...input, subject };
   return input;
+}
+
+/**
+ * HARD_SUSPEND=true and the account health level is Suspended: refuse transactional sends (not broadcasts, which the
+ * launch gate and the cron pause already cover, and not Outbox's own `system` mail such as pause alerts).
+ */
+async function assertNotHardSuspended(env: Env, ctx: SendContext): Promise<void> {
+  if (env.HARD_SUSPEND !== "true" || ctx.system || ctx.broadcastId) return;
+  let level: string | null = null;
+  try {
+    level = (await env.DB.prepare("SELECT level FROM health_snapshots WHERE scope = 'account' ORDER BY day DESC LIMIT 1").first<{ level: string }>())?.level ?? null;
+  } catch {
+    return; // health tables not migrated: nothing to enforce
+  }
+  if (level === "suspended")
+    throw new ApiError(403, "account_suspended", "Sending is suspended: account health is Suspended (HARD_SUSPEND is on). Review bounce and complaint rates, then set HARD_SUSPEND to false to send again.");
 }
 
 const getEmail = (env: Env, id: string) => env.DB.prepare("SELECT * FROM emails WHERE id = ?").bind(id).first<EmailRow>();
@@ -309,6 +329,7 @@ export type PreparedEmail =
  */
 export async function prepareEmail(env: Env, body: unknown, ctx: SendContext): Promise<PreparedEmail> {
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new ApiError(422, "validation_error", "Request body must be a JSON object");
+  await assertNotHardSuspended(env, ctx);
   const raw = body as Record<string, unknown>;
 
   // Idempotency (Resend: key 1-256 chars, same key + different payload → 409, 24 h; the cron expires keys).
@@ -319,14 +340,15 @@ export async function prepareEmail(env: Env, body: unknown, ctx: SendContext): P
     if (key.length < 1 || key.length > 256)
       throw new ApiError(400, "invalid_idempotency_key", "The key must be between 1-256 chars");
     idemHash = await sha256Hex(JSON.stringify(body));
-    const existing = await env.DB.prepare("SELECT id, idempotency_hash, message_id, sent_at, status FROM emails WHERE idempotency_key = ?")
+    const existing = await env.DB.prepare("SELECT id, idempotency_hash, message_id, sent_at, status, attempted_at, error FROM emails WHERE idempotency_key = ?")
       .bind(key)
-      .first<{ id: string; idempotency_hash: string | null; message_id: string | null; sent_at: string | null; status: string }>();
+      .first<{ id: string; idempotency_hash: string | null; message_id: string | null; sent_at: string | null; status: string; attempted_at: string | null; error: string | null }>();
     if (existing) {
       if (ctx.broadcastId) {
         // Broadcast keys (bc:{id}:{email}) dedupe reaped/retried sends; their content may legitimately differ.
         // Only a row that actually went out is a duplicate: a failed or interrupted attempt is sent again.
-        if (existing.message_id || existing.sent_at) return { kind: "duplicate", id: existing.id, outcome: "duplicate" };
+        // (emailWentOut is the same test the stuck-recipient reaper uses.)
+        if (emailWentOut(existing)) return { kind: "duplicate", id: existing.id, outcome: "duplicate" };
         if (existing.status === "suppressed") return { kind: "duplicate", id: existing.id, outcome: "suppressed" };
         reuseId = existing.id;
       } else {
@@ -435,8 +457,8 @@ export async function commitEmail(
     // Re-deliver the earlier attempt's row (it never got a message_id): same id, fresh content and status.
     const res = await env.DB.prepare(
       `UPDATE emails SET from_addr = ?, to_addrs = ?, cc = ?, bcc = ?, reply_to = ?, subject = ?, html = ?, text = ?, tags = ?,
-         attachments = ?, payload = ?, status = ?, last_event = ?, scheduled_at = ?, idempotency_hash = ?, error = NULL
-       WHERE id = ? AND message_id IS NULL AND sent_at IS NULL`,
+         attachments = ?, payload = ?, status = ?, last_event = ?, scheduled_at = ?, idempotency_hash = ?, error = NULL, attempted_at = NULL
+       WHERE id = ? AND message_id IS NULL AND sent_at IS NULL AND (attempted_at IS NULL OR error IS NOT NULL)`,
     )
       .bind(...values, idemHash, reuseId)
       .run();
@@ -493,10 +515,10 @@ export async function deliver(env: Env, row: EmailRow, input: SendEmailInput, ba
     const resolved = await resolveAttachments(input.attachments);
     meta = resolved.meta;
     let html = input.html;
-    const opens = env.TRACK_OPENS === "true";
-    const clicks = env.TRACK_CLICKS === "true";
+    // Per-domain tracking overrides the global TRACK_OPENS / TRACK_CLICKS default (see lib/tracking-flags.ts).
+    const { opens, clicks } = await effectiveTracking(env, row.from_addr);
     if (html && baseUrl && (opens || clicks)) {
-      html = await injectTracking(html, { emailId: row.id, baseUrl, adminToken: env.ADMIN_TOKEN, opens, clicks });
+      html = await injectTracking(html, { emailId: row.id, baseUrl, keySource: env, opens, clicks });
     }
 
     const replyTo = toArray(input.reply_to ?? input.replyTo);
@@ -513,17 +535,30 @@ export async function deliver(env: Env, row: EmailRow, input: SendEmailInput, ba
       ...(input.headers ? { headers: input.headers } : {}),
     };
 
+    // Record the attempt BEFORE calling the provider. If everything after the send fails (database outage), the row
+    // still shows it was attempted with no error, and emailWentOut / the reaper treat it as sent. The price: a crash
+    // between this write and the provider call skips that one recipient. One missing email beats a duplicate.
+    await env.DB.prepare("UPDATE emails SET attempted_at = ? WHERE id = ?").bind(now(), row.id).run();
     result = await env.EMAIL.send(message);
   } catch (e) {
     const err = e instanceof ApiError ? e : fromCloudflareError(e);
-    await env.DB.prepare("UPDATE emails SET error = ?, payload = NULL WHERE id = ?").bind(`${err.name}: ${err.message}`, row.id).run();
+    // A recorded provider error clears the attempt marker: this one did not go out and may be tried again.
+    await env.DB.prepare("UPDATE emails SET error = ?, payload = NULL, attempted_at = NULL WHERE id = ?").bind(`${err.name}: ${err.message}`, row.id).run();
     await recordEvent(env, row, "email.failed", { data: { failed: { reason: err.message } } });
     throw err;
   }
-  // The message is out: a bookkeeping error past this point must never mark it failed.
-  await env.DB.prepare("UPDATE emails SET message_id = ?, sent_at = ?, payload = NULL, attachments = ?, error = NULL WHERE id = ?")
-    .bind(result.messageId, now(), meta.length ? JSON.stringify(meta) : null, row.id)
-    .run();
+  // The message is out: a bookkeeping error past this point must never surface as a (retryable) send error, or the
+  // caller would send it again. Retry the write; if it still fails, log it and report success.
+  try {
+    await retryAsync(() =>
+      env.DB.prepare("UPDATE emails SET message_id = ?, sent_at = ?, payload = NULL, attachments = ?, error = NULL WHERE id = ?")
+        .bind(result.messageId, now(), meta.length ? JSON.stringify(meta) : null, row.id)
+        .run(),
+    );
+  } catch (e) {
+    console.error("email accepted by the provider but message_id/sent_at could not be stored", row.id, result.messageId, e);
+    return;
+  }
   try {
     await recordEvent(env, { ...row, message_id: result.messageId }, "email.sent");
   } catch (e) {

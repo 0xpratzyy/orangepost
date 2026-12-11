@@ -260,7 +260,12 @@ export interface ContactInput {
 export type ContactPatch = Partial<Omit<ContactInput, "segments" | "topics" | "audience_id">>;
 export interface ContactTopic { id: string; name: string; description: string | null; subscription: "opt_in" | "opt_out" }
 
-export interface Segment { id: string; object: "segment"; name: string; created_at: string; contacts_count?: number; subscribed_count?: number; broadcasts_count?: number }
+/** Segment filter (see src/worker/lib/segment-filter.ts). A segment with a filter is dynamic: members = matching contacts. */
+export type FilterField = "email" | "first_name" | "last_name" | "property" | "created_at" | "status" | "topic";
+export interface FilterRule { field: FilterField; op: string; value?: string; key?: string }
+export interface SegmentFilter { match: "all" | "any"; rules: FilterRule[] }
+export interface SegmentPreview { object: "segment_preview"; count: number; subscribed_count: number; sample: string[] }
+export interface Segment { id: string; object: "segment"; name: string; created_at: string; contacts_count?: number; subscribed_count?: number; broadcasts_count?: number; filter?: SegmentFilter | null; dynamic?: boolean }
 export interface Audience { id: string; object: "audience"; name: string; created_at: string }
 export interface Topic { id: string; object: "topic"; name: string; description: string | null; default_subscription: "opt_in" | "opt_out"; visibility: "public" | "private"; created_at: string; subscribers?: number }
 export interface TopicInput { name: string; default_subscription: "opt_in" | "opt_out"; description?: string | null; visibility?: "public" | "private" }
@@ -324,7 +329,10 @@ export interface ResourceInUse { statusCode: 409; name: "resource_in_use"; messa
 /* ---------- settings ---------- */
 
 /** Settings > Broadcast defaults: what a new broadcast starts with (each broadcast can override them). */
+export type DeliveryDefault = "gradual" | "all_at_once";
 export interface BroadcastDefaults {
+  /** How a new broadcast is delivered when nothing else is chosen (built-in gradual). */
+  delivery_mode: DeliveryDefault;
   safety_preset: SafetyPreset; window: BroadcastWindow | null; pacing_seconds: number | null;
   /** Daily volumes for a new gradual send (built-in 50, 100, 150, rest). */
   warmup_schedule: (number | "rest")[];
@@ -341,10 +349,12 @@ export interface Settings {
   defaults: BroadcastDefaults;
   /** ISO time the welcome flow was finished or skipped; null until then. */
   onboarded_at: string | null;
+  /** Daily digest email to the alert address. Default off. */
+  digest_enabled?: boolean;
 }
 /** null resets a default to the built-in value. warmup_schedule also accepts text ("50, 100, 150, rest"). */
 export type SettingsPatch = Partial<{
-  postal_address: string | null; admin_email: string | null; sender_name: string | null; require_postal_address: boolean | null;
+  postal_address: string | null; admin_email: string | null; sender_name: string | null; require_postal_address: boolean | null; digest_enabled: boolean | null;
   /** true stamps onboarded_at now; false or null clears it (shows the welcome flow again). */
   onboarded: boolean | null;
   preference_page: Partial<Settings["preference_page"]>;
@@ -640,9 +650,43 @@ export const segmentsApi = {
   get: (id: string) => get<Segment>(segmentsApi.getPath(id)),
   create: (body: { name: string; filter?: unknown }) => post<{ object: "segment"; id: string; name: string }>("/segments", body),
   rename: (id: string, name: string) => patch<Ref>(`/segments/${enc(id)}`, { name }),
+  update: (id: string, body: { name?: string; filter?: SegmentFilter | null }) => patch<Ref>(`/segments/${enc(id)}`, body),
+  preview: (filter: SegmentFilter, signal?: AbortSignal) => api<SegmentPreview>("/segments/preview", { method: "POST", body: { filter }, signal }),
   remove: (id: string) => del<Deleted>(`/segments/${enc(id)}`),
   contactsPath: (id: string, p: Page = {}) => `/segments/${enc(id)}/contacts${qs(p)}`,
   contacts: (id: string, p: Page = {}) => get<List<ContactListItem>>(segmentsApi.contactsPath(id, p)),
+};
+
+/* ---------- editor image uploads (/assets, public /a/:id) ---------- */
+
+export interface Asset { object: "asset"; id: string; filename: string; content_type: string; size: number; width: number | null; height: number | null; created_at: string; url: string }
+/** `public` is false when the URL can't be reached from a recipient's inbox (no public https URL configured yet). */
+export type UploadedAsset = Asset & { public: boolean; deduped: boolean };
+
+export const assetsApi = {
+  listPath: (p: Page = {}) => `/assets${qs(p)}`,
+  remove: (id: string) => del<Deleted>(`/assets/${enc(id)}`),
+  /** XHR (not fetch) so the dashboard can show real upload progress. `onProgress` gets 0..1. */
+  upload: (file: Blob, filename: string, onProgress?: (fraction: number) => void, signal?: AbortSignal) =>
+    new Promise<UploadedAsset>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const form = new FormData();
+      form.append("file", file, filename);
+      xhr.open("POST", "/assets");
+      xhr.setRequestHeader("Authorization", `Bearer ${getToken()}`);
+      xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
+      xhr.onerror = () => reject(new ApiError("Could not reach the Outbox API. Check your connection.", 0, "network_error"));
+      xhr.onabort = () => reject(new DOMException("Aborted", "AbortError"));
+      xhr.onload = () => {
+        let json: any = null;
+        try { json = JSON.parse(xhr.responseText); } catch { /* empty body */ }
+        if (xhr.status === 401) { signOut("Your session ended. Paste the admin token again."); }
+        if (xhr.status >= 200 && xhr.status < 300) { onProgress?.(1); resolve(json as UploadedAsset); }
+        else reject(new ApiError(json?.message ?? xhr.statusText ?? "Upload failed", xhr.status, json?.name ?? "application_error", json));
+      };
+      signal?.addEventListener("abort", () => xhr.abort(), { once: true });
+      xhr.send(form);
+    }),
 };
 
 /** Legacy SDK paths (same table as segments). */
@@ -734,4 +778,35 @@ export const settingsApi = {
   get: () => get<Settings>("/settings"),
   update: (body: SettingsPatch) => patch<Settings>("/settings", body),
   testAlert: () => post<{ id: string }>("/settings/test-alert"),
+};
+
+/* ---------- request logs, usage, received email ---------- */
+
+export interface RequestLog {
+  object: "log"; id: string; created_at: string; endpoint: string; method: string; response_status: number;
+  duration_ms: number; api_key_id: string | null; api_key_name: string | null; user_agent: string | null;
+}
+export interface RequestLogDetail extends RequestLog { ip: string | null; request_body: unknown; response_body: unknown }
+export interface LogListParams extends Page { status?: string; method?: string; api_key_id?: string; q?: string }
+
+export const logsApi = {
+  listPath: (p: LogListParams = {}) => `/logs${qs(p)}`,
+  getPath: (id: string) => `/logs/${enc(id)}`,
+  get: (id: string) => get<RequestLogDetail>(logsApi.getPath(id)),
+};
+
+export interface UsageDay { day: string; sent: number; transactional: number; broadcast: number; delivered: number; bounced: number; complained: number; requests: number }
+export interface Usage { object: "usage"; days: number; series: UsageDay[]; month: Omit<UsageDay, "day"> & { month: string } }
+export const usageApi = { path: () => "/usage", get: () => get<Usage>("/usage") };
+
+export interface ReceivedAttachment { id: string; filename: string | null; content_type: string; content_disposition: string | null; content_id: string | null; size: number }
+export interface ReceivedEmail {
+  object: "email"; id: string; created_at: string; from: string; to: string[]; cc: string[]; bcc: string[]; reply_to: string[];
+  subject: string; message_id: string | null; size: number | null; attachments: ReceivedAttachment[];
+  html?: string | null; text?: string | null; headers?: Record<string, string>;
+}
+export const receivedApi = {
+  listPath: (p: Page & { q?: string } = {}) => `/emails/receiving${qs(p)}`,
+  getPath: (id: string) => `/emails/receiving/${enc(id)}`,
+  get: (id: string) => get<ReceivedEmail>(receivedApi.getPath(id)),
 };

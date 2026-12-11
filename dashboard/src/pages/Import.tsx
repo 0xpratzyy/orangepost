@@ -73,6 +73,8 @@ export default function Import() {
   const [parsed, setParsed] = useState<Parsed | null>(null);
   const [map, setMap] = useState<Target[]>([]);
   const [segmentId, setSegmentId] = useState<string | null>(segParam || null);
+  // ?segment= pointing at a filter segment (can't take imports): drop it once the list loads.
+  useEffect(() => { if (segmentId && segs.data?.data.some((x) => x.id === segmentId && x.dynamic)) setSegmentId(null); }, [segs.data, segmentId]);
   const [onConflict, setOnConflict] = useState<"upsert" | "skip">("upsert");
   const [statusMode, setStatusMode] = useState<"csv" | "subscribed">("csv");
   const [topicId, setTopicId] = useState<string | null>(null);
@@ -386,11 +388,11 @@ function OptionsStep(p: {
   });
   return (
     <div className="grid gap-6 max-w-[560px]">
-      <Field label="Add to segment" hint={!p.segmentId ? undefined : "Every imported contact joins this segment, new or existing."}>
+      <Field label="Add to segment" hint={p.segmentId ? "Every imported contact joins this segment, new or existing." : p.segments.some((s) => s.dynamic) ? "Filter segments aren't listed: their members come from their rules, so contacts can't be added by hand." : undefined}>
         <div className="flex flex-wrap items-center gap-2">
           <Combobox
             label="Segment" value={p.segmentId} onChange={(v) => p.setSegmentId(v)} placeholder="Choose a segment…" width={320}
-            options={p.segments.map((s) => ({ value: s.id, label: s.name, meta: s.contacts_count != null ? fmtInt(s.contacts_count) : undefined }))}
+            options={p.segments.filter((s) => !s.dynamic).map((s) => ({ value: s.id, label: s.name, meta: s.contacts_count != null ? fmtInt(s.contacts_count) : undefined }))}
             empty="No segments yet."
           />
           {p.segmentId && <Button size="sm" variant="ghost" icon={<X size={12} />} onClick={() => p.setSegmentId(null)}>Clear</Button>}

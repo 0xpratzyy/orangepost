@@ -4,6 +4,10 @@
   "private": true,
   "description": "Open-source, Resend-compatible email API you deploy to your own Cloudflare account.",
   "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/0xpratzyy/outbox.git" },
+  "homepage": "https://github.com/0xpratzyy/outbox#readme",
+  "bugs": { "url": "https://github.com/0xpratzyy/outbox/issues" },
+  "engines": { "node": ">=22.6" },
   "type": "module",
   "scripts": {
     "setup": "node scripts/setup.mjs",
@@ -15,10 +19,12 @@
     "db:migrate:local": "wrangler d1 migrations apply DB --local",
     "db:migrate": "wrangler d1 migrations apply DB --remote",
     "deploy": "npm run build:dashboard && npm run db:migrate && wrangler deploy",
+    "test": "node --experimental-strip-types --test src/worker/lib/*.test.ts dashboard/src/components/editor/*.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p dashboard/tsconfig.json"
   },
   "dependencies": {
     "hono": "^4.13.23",
+    "postal-mime": "^4.2.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -53,6 +59,9 @@
       "PUBLIC_URL": {
         "description": "Optional. The https URL of this Worker, for example `https://outbox.you.workers.dev`. Leave empty and it is learned from your first visit."
       },
+      "UNSUB_SECRET": {
+        "description": "Optional. Signs unsubscribe and tracking links. Leave empty and a random secret is generated once and stored in the database. Never rotate it: old links stop working."
+      },
       "ADMIN_EMAIL": {
         "description": "Optional. Where pause alerts are emailed. You can also set it later on the dashboard **Settings** page."
       },
@@ -73,6 +82,9 @@
       },
       "WEBHOOK_QUEUE": {
         "description": "Queue for outgoing webhook deliveries. Keep the default name `outbox-webhooks`."
+      },
+      "EMAIL": {
+        "description": "Cloudflare Email Service send binding. Onboard your sending domain in the dashboard under Email Service after deploy."
       },
       "EVENTS_QUEUE": {
         "description": "Queue that receives Email Sending delivery events. Keep the default name `outbox-events`, then subscribe it to your sending domain after deploy (see the README)."

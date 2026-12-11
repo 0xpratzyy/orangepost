@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { contactSegments } from "./contacts";
 import * as eventsLib from "./events";
 import { base64ToBytes, base64Url, hmac, now, safeEqual } from "./util";
 
@@ -27,7 +28,7 @@ const legacyKey = (adminToken: string) => hmac(adminToken, "outbox-unsub-v1");
 /** What signs and verifies unsubscribe tokens. A string is the admin token (legacy callers, tests). */
 export type UnsubKeySource = string | Pick<Env, "DB" | "ADMIN_TOKEN" | "UNSUB_SECRET">;
 
-let cachedKeys: { sign: Uint8Array; verify: Uint8Array[] } | null = null;
+let cachedKeys: { sign: Uint8Array; verify: Uint8Array[]; secret: string | null } | null = null;
 const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
 
 /**
@@ -36,10 +37,10 @@ const b64 = (u: Uint8Array) => btoa(String.fromCharCode(...u));
  * Verification also accepts the pre-0008 admin-token key, frozen in settings['unsub_legacy_key'] the first time
  * this runs (so links signed before the upgrade keep working after a later rotation), and the current one.
  */
-async function unsubKeys(src: UnsubKeySource): Promise<{ sign: Uint8Array; verify: Uint8Array[] }> {
+async function unsubKeys(src: UnsubKeySource): Promise<{ sign: Uint8Array; verify: Uint8Array[]; secret: string | null }> {
   if (typeof src === "string") {
     const k = await legacyKey(src);
-    return { sign: k, verify: [k] };
+    return { sign: k, verify: [k], secret: null };
   }
   if (cachedKeys) return cachedKeys;
   const current = src.ADMIN_TOKEN ? await legacyKey(src.ADMIN_TOKEN) : null;
@@ -66,9 +67,18 @@ async function unsubKeys(src: UnsubKeySource): Promise<{ sign: Uint8Array; verif
   const sign = secret ? await hmac(secret, "outbox-unsub-v2") : current;
   if (!sign) throw new Error("No unsubscribe signing key: set ADMIN_TOKEN or UNSUB_SECRET");
   const verify = [sign, ...(frozenLegacy ? [frozenLegacy] : []), ...(current ? [current] : [])];
-  const keys = { sign, verify };
+  const keys = { sign, verify, secret };
   if (secret) cachedKeys = keys;
   return keys;
+}
+
+/**
+ * Independent signing material for other link types (click tracking), derived from the same stored secret as
+ * unsubscribe links with its own domain-separation `label`. Null when no independent secret is available.
+ */
+export async function derivedSecretKey(src: Pick<Env, "DB" | "ADMIN_TOKEN" | "UNSUB_SECRET">, label: string): Promise<Uint8Array | null> {
+  const { secret } = await unsubKeys(src);
+  return secret ? hmac(secret, label) : null;
 }
 
 function fromBase64Url(str: string): Uint8Array {
@@ -167,8 +177,7 @@ const findContactByEmail = (env: Env, email: string) =>
     .first<ContactLite>();
 
 async function contactWebhookData(env: Env, c: ContactLite, unsubscribed: boolean, ts: string) {
-  const { results } = await env.DB.prepare("SELECT segment_id FROM contact_segments WHERE contact_id = ?").bind(c.id).all<{ segment_id: string }>();
-  const segmentIds = results.map((r) => r.segment_id);
+  const segmentIds = ((await contactSegments(env, [c.id])).get(c.id) ?? []).map((x) => x.id); // includes filter segments it matches
   return {
     id: c.id,
     audience_id: segmentIds[0] ?? null,

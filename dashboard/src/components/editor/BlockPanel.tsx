@@ -10,6 +10,8 @@ import { Segmented } from "../Tabs";
 import { Toggle } from "../Form";
 import { DEFAULT_STYLES, LIMITS, PALETTE, clamp, lightness, normHex } from "./styles";
 import { safeHref, safeSrc } from "./doc";
+import { UploadBar, UploadButton, useImageUpload } from "./ImageUpload";
+import { imageAttrsFor } from "./upload";
 import type { Align, ButtonAttrs, ColumnRatio, EmailFont, EmailStyles, ImageAttrs, SelectedBlock } from "./types";
 import "./fields.css";
 
@@ -199,6 +201,21 @@ export function BlockAttributes({ block, styles, onChange, onRemove, readOnly, b
   );
 }
 
+/** Replace the selected image with an uploaded one (file picker; drag and drop and paste work on the image block itself). */
+function ReplaceImage({ onPick, contentWidth }: { onPick: (attrs: Record<string, unknown>) => void; contentWidth: number }) {
+  const up = useImageUpload((asset) => onPick(imageAttrsFor(asset, contentWidth)));
+  return (
+    <span className="oxf-upload">
+      {up.pct !== null ? (
+        <span className="oxf-upload-busy"><span className="mono">{Math.round(up.pct * 100)}%</span><UploadBar pct={up.pct} /></span>
+      ) : (
+        <UploadButton className="btn btn-sm" onFiles={(f) => void up.run(f[0]!)}>Upload image</UploadButton>
+      )}
+      {up.error && <span className="oxf-upload-err" role="alert">{up.error}</span>}
+    </span>
+  );
+}
+
 function BlockFields({ block, styles, onChange }: { block: SelectedBlock; styles: EmailStyles; onChange: (a: Record<string, unknown>) => void }) {
   switch (block.type) {
     case "button": {
@@ -218,6 +235,7 @@ function BlockFields({ block, styles, onChange }: { block: SelectedBlock; styles
       const max = styles.width - styles.padding * 2;
       return (
         <>
+          <Row label="Upload"><ReplaceImage onPick={(attrs) => onChange(attrs)} contentWidth={max} /></Row>
           <Row label="Image URL">
             <CommitInput mono value={a.src ?? ""} placeholder="https://…/image.png" invalid={(v) => (safeSrc(v) ? null : "Use an https:// image URL.")}
               normalize={(v) => safeSrc(v) || v.trim()} onCommit={(src) => { if (!src || safeSrc(src)) onChange({ src }); }} />

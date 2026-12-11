@@ -8,6 +8,7 @@ import { EmailsTable } from "../EmailsTable";
 import { parseTime } from "../format";
 import { navigate } from "../router";
 import { ApiButton, type ApiRequest } from "../components/ApiDrawer";
+import { EmailViewSwitch, ReceivedList } from "./Received";
 import {
   Button, CodeBlock, DateRange, Empty, ExportButton, Field, FilterSelect, Input, Modal, Num, PageHeader, SearchInput, SortMenu, Tabs, Textarea, Toolbar, TypedConfirm,
   downloadCsv, presetRange, setQuery, toast, useAction, useCursor, useQueryParam, type DateRangeValue, type SortState,
@@ -79,6 +80,11 @@ async function copyIds(ids: string[]) {
 }
 
 export function Emails() {
+  const [tab] = useQueryParam("tab");
+  return tab === "received" ? <ReceivedList /> : <SentEmails />;
+}
+
+function SentEmails() {
   const [status, setStatus] = useQueryParam("status");
   const [q, setQ] = useQueryParam("q");
   const [domain, setDomain] = useQueryParam("domain");
@@ -156,6 +162,7 @@ export function Emails() {
         sub="Every message sent through the API, newest first."
         actions={
           <>
+            <EmailViewSwitch value="sent" />
             <ApiButton requests={requests} title="Emails API" />
             <Button variant="primary" icon={<PaperPlaneTilt size={14} />} onClick={() => setTestOpen(true)}>Send test</Button>
           </>

@@ -4,6 +4,7 @@ import { CsvError, countRecords, parseCsv, parseRows } from "./csv";
 import * as eventsLib from "./events";
 import type { PropertyValue } from "./merge";
 import { listPage, type ListPage, type ListParams } from "./paginate";
+import { compileFilter, loadSegmentMember, parseStoredFilter } from "./segment-filter";
 import { json, now } from "./util";
 
 // Global contacts, segments, topics, properties, suppressions and CSV imports (FEATURE_PLAN §1, §4.3, §4.7, §5.1, §5.4).
@@ -291,16 +292,18 @@ export async function requireContact(env: Env, idOrEmail: string): Promise<Conta
   return c;
 }
 
-/** Throws 404 naming the first unknown segment id. Returns the de-duplicated ids. */
+/** Throws 404 naming the first unknown segment id, 409 for a filter-based (dynamic) segment. Returns the de-duplicated ids. */
 export async function assertSegments(env: Env, ids: string[]): Promise<string[]> {
   const uniq = [...new Set(ids.filter(Boolean))];
   if (!uniq.length) return [];
-  const { results } = await env.DB.prepare("SELECT id FROM segments WHERE id IN (SELECT value FROM json_each(?))")
+  const { results } = await env.DB.prepare("SELECT id, filter FROM segments WHERE id IN (SELECT value FROM json_each(?))")
     .bind(JSON.stringify(uniq))
-    .all<{ id: string }>();
+    .all<{ id: string; filter: string | null }>();
   const found = new Set(results.map((r) => r.id));
   const missing = uniq.find((id) => !found.has(id));
   if (missing) throw new ApiError(404, "not_found", `Segment ${missing} not found`);
+  const dynamic = results.find((r) => parseStoredFilter(r.filter));
+  if (dynamic) throw new ApiError(409, "dynamic_segment", `Segment ${dynamic.id} is filter-based: its members come from its filter and can't be added or removed by hand. Edit the filter instead.`);
   return uniq;
 }
 
@@ -520,17 +523,38 @@ export async function deleteContact(env: Env, id: string): Promise<void> {
 export async function contactSegments(env: Env, contactIds: string[]): Promise<Map<string, { id: string; name: string }[]>> {
   const out = new Map<string, { id: string; name: string }[]>();
   if (!contactIds.length) return out;
-  const { results } = await env.DB.prepare(
-    `SELECT cs.contact_id, s.id, s.name FROM contact_segments cs JOIN segments s ON s.id = cs.segment_id
-     WHERE cs.contact_id IN (SELECT value FROM json_each(?)) ORDER BY s.name`,
-  )
-    .bind(JSON.stringify(contactIds))
-    .all<{ contact_id: string; id: string; name: string }>();
-  for (const r of results) {
-    const list = out.get(r.contact_id) ?? [];
-    list.push({ id: r.id, name: r.name });
-    out.set(r.contact_id, list);
+  const ids = JSON.stringify(contactIds);
+  const [stat, all] = await env.DB.batch<{ contact_id?: string; id: string; name: string; filter?: string | null }>([
+    env.DB.prepare(
+      `SELECT cs.contact_id, s.id, s.name FROM contact_segments cs JOIN segments s ON s.id = cs.segment_id
+       WHERE s.filter IS NULL AND cs.contact_id IN (SELECT value FROM json_each(?))`,
+    ).bind(ids),
+    env.DB.prepare("SELECT id, name, filter FROM segments WHERE filter IS NOT NULL ORDER BY created_at LIMIT 50"),
+  ]);
+  const push = (cid: string, seg: { id: string; name: string }) => {
+    const list = out.get(cid) ?? [];
+    list.push(seg);
+    out.set(cid, list);
+  };
+  for (const r of stat!.results) push(r.contact_id!, { id: r.id, name: r.name });
+  // Filter segments have no membership rows: evaluate each one's filter for these contacts (a handful of segments, bounded to 50).
+  for (const seg of all!.results) {
+    const f = parseStoredFilter(seg.filter);
+    if (f) {
+      const m = compileFilter(f);
+      const { results } = await env.DB.prepare(`SELECT c.id FROM contacts c WHERE c.id IN (SELECT value FROM json_each(?)) AND ${m.sql}`)
+        .bind(ids, ...m.args)
+        .all<{ id: string }>();
+      for (const r of results) push(r.id, { id: seg.id, name: seg.name });
+    } else {
+      // legacy/invalid filter value: the segment is static, so its stored rows count
+      const { results } = await env.DB.prepare("SELECT contact_id FROM contact_segments WHERE segment_id = ? AND contact_id IN (SELECT value FROM json_each(?))")
+        .bind(seg.id, ids)
+        .all<{ contact_id: string }>();
+      for (const r of results) push(r.contact_id, { id: seg.id, name: seg.name });
+    }
   }
+  for (const list of out.values()) list.sort((a, b) => a.name.localeCompare(b.name));
   return out;
 }
 
@@ -557,8 +581,10 @@ export async function listContacts(env: Env, q: ContactListQuery): Promise<ListP
   const where: string[] = [];
   const args: unknown[] = [];
   if (q.segmentId) {
-    where.push("EXISTS (SELECT 1 FROM contact_segments cs WHERE cs.contact_id = c.id AND cs.segment_id = ?)");
-    args.push(q.segmentId);
+    // Static segment: its contact_segments rows. Dynamic segment: the contacts matching its filter.
+    const m = await loadSegmentMember(env.DB, q.segmentId);
+    where.push(m.sql);
+    args.push(...m.args);
   }
   if (q.email) {
     where.push("c.email LIKE ? ESCAPE '\\'");

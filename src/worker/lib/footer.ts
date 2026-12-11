@@ -2,7 +2,7 @@
 // Pure (no Env). Ported verbatim to dashboard/src/footer.ts so the preview shows exactly what is sent.
 //
 // Order (composeMessage): merge tags → auto unsubscribe footer (only when the source HTML has no unsubscribe
-// tag) → text part (given text merged + text footer, or generated from the final HTML) → hidden preheader.
+// tag; a postal-address-only line instead when it has its own unsubscribe link but not the address) → text part (given text merged + text footer, or generated from the final HTML) → hidden preheader.
 
 import { htmlToText } from "./html-to-text";
 import { renderMergeTags, type MergeVars, type PropertyValue } from "./merge";
@@ -50,6 +50,42 @@ export function buildFooter(opts: FooterOptions): { html: string; text: string }
     `</div>`;
   const text = `--\nUnsubscribe: ${opts.unsubscribeUrl}` + (addressLines.length ? `\n${addressLines.join("\n")}` : "");
   return { html, text };
+}
+
+const addressLinesOf = (address: string | null | undefined) =>
+  (address ?? "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+
+const squash = (s: string) =>
+  s.replace(/<[^>]*>/g, " ").replace(/&nbsp;|&#160;/gi, " ").replace(/&amp;/gi, "&").replace(/&#39;|&apos;/gi, "'").replace(/&quot;/gi, '"').replace(/\s+/g, " ").trim().toLowerCase();
+
+/** Whether `content` (HTML or text) already shows the postal address (every line, ignoring markup, case and spacing). */
+export function containsPostalAddress(content: string, address: string | null | undefined): boolean {
+  const lines = addressLinesOf(address);
+  if (!lines.length) return true; // nothing to show
+  const hay = squash(content);
+  return lines.every((l) => hay.includes(squash(l)));
+}
+
+/**
+ * A custom unsubscribe link replaces the whole footer, and the postal address (CAN-SPAM) went with it. Append just
+ * the address, same look as the footer, when one is set and the content does not already show it.
+ */
+export function appendAddressOnly(html: string, text: string | null, address: string | null | undefined): { html: string; text: string | null; appended: boolean } {
+  const lines = addressLinesOf(address);
+  const needHtml = lines.length > 0 && !containsPostalAddress(html, address);
+  const needText = lines.length > 0 && text !== null && !containsPostalAddress(text, address);
+  if (!needHtml && !needText) return { html, text, appended: false };
+  let outHtml = html;
+  if (needHtml) {
+    const block =
+      `<div data-outbox-footer="" style="margin:32px auto 0;padding:16px 24px 24px;max-width:600px;` +
+      `font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Helvetica,Arial,sans-serif;font-size:12px;line-height:18px;` +
+      `color:#8a8a8f;text-align:center">${lines.map(escapeHtml).join("<br>")}</div>`;
+    const idx = html.search(/<\/body\s*>(?![\s\S]*<\/body\s*>)/i);
+    outHtml = idx >= 0 ? html.slice(0, idx) + block + html.slice(idx) : html + block;
+  }
+  const outText = needText ? `${text!.replace(/\s+$/, "")}\n\n--\n${lines.join("\n")}` : text;
+  return { html: outHtml, text: outText, appended: needHtml || needText };
 }
 
 /** Append the footer to both parts (before </body> when present). `text` null stays null. */
@@ -119,19 +155,28 @@ export function composeMessage(input: ComposeInput, ctx: ComposeContext): Compos
   let html = renderMergeTags(source, ctx.vars, { ...opts, html: true });
   const footerOpts: FooterOptions = { unsubscribeUrl: ctx.vars.unsubscribe_url, postalAddress: ctx.postalAddress };
   if (needsFooter) html = appendFooter(html, null, footerOpts).html;
+  // Own unsubscribe link: no footer, but the postal address must still be there.
+  const addressOnly = !needsFooter && !ctx.noFooter && addressLinesOf(ctx.postalAddress).length > 0;
+  let addressAdded = false;
+  if (addressOnly) {
+    const a = appendAddressOnly(html, null, ctx.postalAddress);
+    html = a.html;
+    addressAdded = a.appended;
+  }
 
   let text: string | null;
   if (input.text === "") text = null;
   else if (typeof input.text === "string") {
     text = renderMergeTags(input.text, ctx.vars, opts);
     if (needsFooter) text = appendFooter("", text, footerOpts).text;
+    else if (addressOnly) text = appendAddressOnly("", text, ctx.postalAddress).text;
   } else text = htmlToText(html) || null;
 
   const preview = input.previewText ? renderMergeTags(input.previewText, ctx.vars, opts) : null;
   html = injectPreheader(html, preview);
   // One header line: CR/LF/control characters from contact data collapse to a space.
   const subject = renderMergeTags(input.subject ?? "", ctx.vars, opts).replace(/[\u0000-\u001f\u007f]+/g, " ");
-  return { html, text, subject, footer_appended: needsFooter };
+  return { html, text, subject, footer_appended: needsFooter || addressAdded };
 }
 
 export interface PreviewOptions {

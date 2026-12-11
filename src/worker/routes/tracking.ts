@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import type { AppEnv, Env } from "../env";
 import { recordEvent, type EmailRow } from "../lib/events";
-import { signLink } from "../lib/tracking";
-import { now, safeEqual } from "../lib/util";
+import { verifyLink } from "../lib/tracking";
+import { now } from "../lib/util";
 
 export const tracking = new Hono<AppEnv>();
 
@@ -24,6 +24,18 @@ export function isMachineOpen(ua: string | null | undefined, email: Pick<EmailRo
   return Number.isFinite(sent) && at - sent < MACHINE_WINDOW_MS;
 }
 
+const OPEN_DEDUPE_MS = 10 * 60_000;
+const CLICK_DEDUPE_MS = 60_000;
+
+/** True when an event of this type already exists for the email inside the window (replays, refresh storms). */
+async function seenRecently(env: Env, emailId: string, type: string, windowMs: number, extra = "", bind: unknown[] = []): Promise<boolean> {
+  const since = new Date(Date.now() - windowMs).toISOString();
+  const row = await env.DB.prepare(`SELECT 1 AS hit FROM email_events WHERE email_id = ? AND type = ? AND created_at > ?${extra} LIMIT 1`)
+    .bind(emailId, type, since, ...bind)
+    .first<{ hit: number }>();
+  return !!row;
+}
+
 tracking.get("/o/:id", async (c) => {
   const id = c.req.param("id");
   const ua = c.req.header("user-agent") ?? null;
@@ -32,6 +44,9 @@ tracking.get("/o/:id", async (c) => {
       const email = await getEmail(c.env, id);
       if (!email) return;
       const machine = isMachineOpen(ua, email);
+      // One open event per email per 10 minutes. Machine and human opens are deduped separately, so a proxy
+      // prefetch at delivery doesn't swallow the person's real open a minute later.
+      if (await seenRecently(c.env, id, "email.opened", OPEN_DEDUPE_MS, " AND COALESCE(json_extract(data, '$.open.machine'), 0) = ?", [machine ? 1 : 0])) return;
       // First human open per email counts toward broadcasts.opened_count (unique human opens).
       if (!machine && email.broadcast_id) {
         const first = await c.env.DB.prepare("UPDATE emails SET opened_at = ? WHERE id = ? AND opened_at IS NULL").bind(now(), id).run();
@@ -48,13 +63,15 @@ tracking.get("/c/:id", async (c) => {
   const id = c.req.param("id");
   const url = c.req.query("u") ?? "";
   const sig = c.req.query("s") ?? "";
-  if (!/^https?:\/\//.test(url) || !safeEqual(sig, await signLink(c.env.ADMIN_TOKEN, id, url))) return c.text("Invalid link", 400);
+  if (!/^https?:\/\//.test(url) || !(await verifyLink(c.env, id, url, sig))) return c.text("Invalid link", 400);
   const ua = c.req.header("user-agent") ?? null;
   const ip = c.req.header("cf-connecting-ip") ?? null;
   c.executionCtx.waitUntil(
     (async () => {
       const email = await getEmail(c.env, id);
       if (!email) return;
+      // One click event per email + url per minute.
+      if (await seenRecently(c.env, id, "email.clicked", CLICK_DEDUPE_MS, " AND json_extract(data, '$.click.link') = ?", [url])) return;
       if (email.broadcast_id) {
         const first = await c.env.DB.prepare("UPDATE emails SET clicked_at = ? WHERE id = ? AND clicked_at IS NULL").bind(now(), id).run();
         if (first.meta.changes)

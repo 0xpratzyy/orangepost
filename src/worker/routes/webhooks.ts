@@ -3,6 +3,7 @@ import { z } from "zod";
 import type { AppEnv } from "../env";
 import { ApiError } from "../errors";
 import { EVENT_TYPES, type EventType } from "../lib/events";
+import { checkWebhookEndpoint } from "../lib/url-safety";
 import { newWebhookSecret } from "../lib/webhook-sign";
 import { listPage, mapPage, parseListParams } from "../lib/paginate";
 import { json, now } from "../lib/util";
@@ -11,7 +12,10 @@ export const webhooks = new Hono<AppEnv>();
 
 const eventsSchema = z.array(z.union([z.literal("*"), z.enum(EVENT_TYPES as [EventType, ...EventType[]])])).min(1);
 const schema = z.object({
-  endpoint: z.string().url().refine((u) => u.startsWith("https://") || u.startsWith("http://localhost"), "endpoint must use https"),
+  endpoint: z.string().url().superRefine((u, ctx) => {
+    const r = checkWebhookEndpoint(u);
+    if (!r.ok) ctx.addIssue({ code: "custom", message: r.reason });
+  }),
   events: eventsSchema.default(["*"]),
   enabled: z.boolean().optional(),
   status: z.enum(["enabled", "disabled"]).optional(),

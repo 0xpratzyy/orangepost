@@ -4,6 +4,7 @@ import type { AppEnv } from "../env";
 import { ApiError } from "../errors";
 import { listContacts } from "../lib/contacts";
 import { listPage, mapPage, parseListParams } from "../lib/paginate";
+import { compileFilter, parseSegmentFilter, parseStoredFilter, previewFilter, type SegmentFilter } from "../lib/segment-filter";
 import { now } from "../lib/util";
 import { contactListQuery, parseJson } from "./contacts";
 
@@ -17,8 +18,21 @@ export interface SegmentRow {
   created_at: string;
 }
 
-const createSchema = z.object({ name: z.string().trim().min(1).max(100), filter: z.record(z.string(), z.unknown()).nullable().optional() });
-const patchSchema = z.object({ name: z.string().trim().min(1).max(100) });
+// `filter` is validated and normalized by parseSegmentFilter (see lib/segment-filter.ts for the shape). null/absent = static.
+const createSchema = z.object({ name: z.string().trim().min(1).max(100), filter: z.unknown().optional() });
+const patchSchema = z
+  .object({ name: z.string().trim().min(1).max(100).optional(), filter: z.unknown().optional() })
+  .refine((b) => b.name !== undefined || b.filter !== undefined, "Send `name` and/or `filter`");
+const previewSchema = z.object({ filter: z.unknown() });
+
+/** undefined = not sent, null = static, object = validated filter. Throws 422 with the first problem. */
+function readFilter(raw: unknown): SegmentFilter | null | undefined {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  const r = parseSegmentFilter(raw);
+  if (!r.ok) throw new ApiError(422, "validation_error", `\`filter\`: ${r.error}`);
+  return r.filter;
+}
 
 /** [ext] counts used by the dashboard Segments tab. */
 export const SEGMENT_STATS_SELECT = `s.id, s.name, s.filter, s.created_at,
@@ -34,15 +48,42 @@ const serializeSegment = (s: SegmentStatsRow, object = "segment") => ({
   id: s.id,
   name: s.name,
   created_at: s.created_at,
+  // [ext] a segment with a filter is dynamic: members are the contacts matching it (see lib/segment-filter.ts)
+  filter: parseStoredFilter(s.filter),
+  dynamic: parseStoredFilter(s.filter) !== null,
   // [ext]
   contacts_count: s.contacts_count ?? 0,
   subscribed_count: s.subscribed_count ?? 0,
   broadcasts_count: s.broadcasts_count ?? 0,
 });
 
+/** SEGMENT_STATS_SELECT counts contact_segments rows, which dynamic segments don't use: count their filter instead. */
+async function withDynamicCounts(db: D1Database, rows: SegmentStatsRow[]): Promise<SegmentStatsRow[]> {
+  const dyn = rows.map((r) => ({ r, f: parseStoredFilter(r.filter) })).filter((x): x is { r: SegmentStatsRow; f: SegmentFilter } => x.f !== null);
+  if (!dyn.length) return rows;
+  const out = await db.batch<{ n: number; sub: number }>(
+    dyn.map(({ f }) => {
+      const m = compileFilter(f);
+      return db
+        .prepare(
+          `SELECT COUNT(*) AS n,
+                  COALESCE(SUM(CASE WHEN c.unsubscribed = 0 AND NOT EXISTS (SELECT 1 FROM suppressions x WHERE x.email = c.email) THEN 1 ELSE 0 END), 0) AS sub
+             FROM contacts c WHERE ${m.sql}`,
+        )
+        .bind(...m.args);
+    }),
+  );
+  dyn.forEach(({ r }, i) => {
+    r.contacts_count = out[i]!.results[0]?.n ?? 0;
+    r.subscribed_count = out[i]!.results[0]?.sub ?? 0;
+  });
+  return rows;
+}
+
 export async function requireSegment(db: D1Database, id: string): Promise<SegmentStatsRow> {
   const row = await db.prepare(`SELECT ${SEGMENT_STATS_SELECT} FROM segments s WHERE s.id = ?`).bind(id).first<SegmentStatsRow>();
   if (!row) throw new ApiError(404, "not_found", "Segment not found");
+  await withDynamicCounts(db, [row]);
   return row;
 }
 
@@ -66,8 +107,16 @@ export async function deleteSegment(db: D1Database, id: string): Promise<void> {
 
 segments.post("/", async (c) => {
   const body = await parseJson(c, createSchema);
-  const row = await createSegment(c.env.DB, body.name, body.filter);
+  const row = await createSegment(c.env.DB, body.name, readFilter(body.filter));
   return c.json({ object: "segment", id: row.id, name: row.name }, 201);
+});
+
+// [ext] Live count for the filter builder: how many contacts a filter matches, plus a few sample addresses. Writes nothing.
+segments.post("/preview", async (c) => {
+  const body = await parseJson(c, previewSchema);
+  const filter = readFilter(body.filter);
+  if (!filter) throw new ApiError(422, "validation_error", "`filter` is required");
+  return c.json({ object: "segment_preview", ...(await previewFilter(c.env.DB, filter)) });
 });
 
 segments.get("/", async (c) => {
@@ -78,6 +127,7 @@ segments.get("/", async (c) => {
     alias: "s",
     select: SEGMENT_STATS_SELECT,
   });
+  await withDynamicCounts(c.env.DB, page.data);
   return c.json(mapPage(page, (s) => serializeSegment(s)));
 });
 
@@ -86,7 +136,10 @@ segments.get("/:id", async (c) => c.json(serializeSegment(await requireSegment(c
 segments.patch("/:id", async (c) => {
   const seg = await requireSegment(c.env.DB, c.req.param("id"));
   const body = await parseJson(c, patchSchema);
-  await c.env.DB.prepare("UPDATE segments SET name = ? WHERE id = ?").bind(body.name, seg.id).run();
+  const filter = readFilter(body.filter);
+  await c.env.DB.prepare("UPDATE segments SET name = COALESCE(?, name), filter = CASE WHEN ? = 1 THEN ? ELSE filter END WHERE id = ?")
+    .bind(body.name ?? null, filter === undefined ? 0 : 1, filter ? JSON.stringify(filter) : null, seg.id)
+    .run();
   return c.json({ object: "segment", id: seg.id });
 });
 

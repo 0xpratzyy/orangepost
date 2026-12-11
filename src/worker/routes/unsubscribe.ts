@@ -212,20 +212,17 @@ async function invalidPage(c: Context<AppEnv>) {
   return html(c, renderPage({ ...base, view: "invalid", notice: null, test: false, token: null, maskedEmail: "", topics: [], canResubscribe: false, action: null }), 400);
 }
 
-/** Preview mode: sample recipient, public topics, optional unsaved overrides from the Settings form. */
+/**
+ * Preview mode: sample recipient and public topics, rendered from the saved settings only. Text never comes from the
+ * URL (anyone holding a preview token could otherwise put their own copy on the owner's domain).
+ */
 async function renderPreviewPage(c: Context<AppEnv>, token: string) {
   const q = (k: string) => c.req.query(k);
   const base = await baseModel(c.env);
   const state = q("state");
   if (state === "invalid") return html(c, renderPage({ ...base, view: "invalid", notice: null, test: false, token: null, maskedEmail: "", topics: [], canResubscribe: false, action: null }));
-  const logo = q("logo_url");
   const model: PageModel = {
     ...base,
-    sender: q("sender_name")?.slice(0, 100) || base.sender,
-    title: q("title")?.slice(0, 100) || base.title,
-    description: q("description") !== undefined ? q("description")!.slice(0, 500) || null : base.description,
-    logoUrl: logo !== undefined ? (logo.startsWith("https://") ? logo.slice(0, 2000) : null) : base.logoUrl,
-    postal: q("postal_address") !== undefined ? q("postal_address")!.slice(0, 500) || null : base.postal,
     view: state === "unsubscribed" ? "unsubscribed" : "default",
     notice: state === "saved" ? "saved" : state === "resubscribed" ? "resubscribed" : noticeFrom(q),
     test: false,

@@ -113,18 +113,19 @@ export function Setup() {
   const optional = checks.filter((c) => c.optional);
   const done = required.filter((c) => c.ok).length;
   const origin = res.data?.public_url_ok && res.data.public_url ? res.data.public_url.replace(/\/$/, "") : location.origin;
-  const allDone = !!res.data && done === required.length;
+  // Needs at least one required check: an empty list is "nothing to report", not "all passing".
+  const allDone = !!res.data && required.length > 0 && done === required.length;
 
   return (
     <div>
       <PageHeader
         title="Setup"
-        sub={res.data
+        sub={res.data && required.length > 0
           ? <><Num>{required.length}</Num> checks between a fresh deploy and reliable delivery{optional.length ? <>, plus <Num>{optional.length}</Num> for broadcasts and webhooks</> : null}.</>
           : "The checks between a fresh deploy and reliable delivery."}
         actions={<>
           <Button variant="ghost" size="sm" to="/welcome" icon={<Compass size={14} />}>Welcome tour</Button>
-          {res.data ? <Segments total={required.length} done={done} /> : <Skeleton w={180} h={12} />}
+          {res.data ? (required.length > 0 ? <Segments total={required.length} done={done} /> : null) : <Skeleton w={180} h={12} />}
         </>}
       />
 
@@ -132,7 +133,7 @@ export function Setup() {
         <div className="min-w-0">
           {allDone && (
             <Callout tone="accent" title="Ready to send" className="mb-2">
-              Every required check passes.{optional.some((c) => !c.ok) ? "The optional ones below matter before your first broadcast." : "You're set for broadcasts too."}
+              Every required check passes. {optional.some((c) => !c.ok) ? "The optional ones below matter before your first broadcast." : "You're set for broadcasts too."}
             </Callout>
           )}
           {res.loading ? (
@@ -146,6 +147,12 @@ export function Setup() {
             </ol>
           ) : res.err && !res.data ? (
             <ErrorState title="Couldn't load setup checks" error={res.err} onRetry={res.reload} />
+          ) : checks.length === 0 ? (
+            <div className="reveal py-10 text-[13px] text-muted">
+              <p className="text-fg-2">No setup checks were returned.</p>
+              <p className="mt-1">The API answered without any checks, so there is nothing to confirm yet.</p>
+              <div className="mt-3"><Button size="sm" onClick={res.reload}>Check again</Button></div>
+            </div>
           ) : (
             <>
               <ol className="divide-y divide-line" aria-label="Required checks">

@@ -99,6 +99,7 @@ function Detail({ b, reload, poll }: { b: Broadcast; reload: () => void; poll: n
 
   const [tab, setTab] = useQueryParam("tab", "recipients");
   const [rtype, setRtype] = useQueryParam("type", "sent");
+  const [locked, setLocked] = useQueryParam("locked"); // set when the edit link of a started broadcast redirects here
   const [adjust, setAdjust] = useState(false);
   const [confirmCancel, setConfirmCancel] = useState(false);
 
@@ -141,19 +142,22 @@ function Detail({ b, reload, poll }: { b: Broadcast; reload: () => void; poll: n
     />
   );
 
+  const dupBtn = <Button icon={<Copy size={13} />} busy={duplicate.busy} onClick={() => void duplicate.run()}>Duplicate</Button>;
   let actions: ReactNode;
   switch (state) {
     case "running":
-      actions = <><Button icon={<Pause size={13} weight="bold" />} busy={pause.busy} onClick={() => void pause.run()}>Pause</Button><Button variant="danger" onClick={() => setConfirmCancel(true)}>Cancel</Button></>;
+      actions = <><Button icon={<Pause size={13} weight="bold" />} busy={pause.busy} onClick={() => void pause.run()}>Pause</Button><Button variant="danger" onClick={() => setConfirmCancel(true)}>Cancel</Button>{dupBtn}</>;
       break;
     case "paused":
-      actions = <><ResumeControl b={b} health={health.data} onDone={done} rampDays={ramp.data?.days} /><Button icon={<Gear size={13} />} onClick={() => setAdjust(true)}>Adjust settings</Button></>;
+      actions = <><ResumeControl b={b} health={health.data} onDone={done} rampDays={ramp.data?.days} /><Button icon={<Gear size={13} />} onClick={() => setAdjust(true)}>Adjust settings</Button>{dupBtn}</>;
       break;
     case "scheduled":
       actions = <><Button icon={<PencilSimple size={13} />} to={`/broadcasts/${b.id}/edit`}>Edit</Button><Button variant="accent" icon={<RocketLaunch size={13} />} busy={sendNow.busy} onClick={() => void sendNow.run()}>Send now</Button><Button variant="danger" busy={cancel.busy} onClick={() => void cancel.run()}>Cancel schedule</Button></>;
       break;
     case "completed":
-      actions = <Button icon={<Copy size={13} />} busy={duplicate.busy} onClick={() => void duplicate.run()}>Duplicate</Button>;
+    case "canceled":
+    case "aborted":
+      actions = dupBtn;
       break;
     default:
       actions = null;
@@ -181,6 +185,11 @@ function Detail({ b, reload, poll }: { b: Broadcast; reload: () => void; poll: n
 
       {/* callouts */}
       <div className="pad grid gap-3">
+        {locked && (
+          <Callout tone="neutral" title="This broadcast can't be edited" actions={<><Button size="sm" busy={duplicate.busy} onClick={() => void duplicate.run()}>Duplicate</Button><Button size="sm" variant="ghost" onClick={() => setLocked(null)}>Dismiss</Button></>}>
+            This broadcast has started sending, so it can't be edited. Duplicate it to make changes.
+          </Callout>
+        )}
         {state === "paused" && (
           <PauseCallout
             b={b} health={health.data}
@@ -248,7 +257,7 @@ function Detail({ b, reload, poll }: { b: Broadcast; reload: () => void; poll: n
       <div className="mt-4">
         {tab === "recipients" && <Recipients b={b} type={(rtype as RecipientType) || "sent"} setType={(t) => setRtype(t)} segments={segments.data?.data ?? []} />}
         {tab === "links" && <Links id={b.id} />}
-        {tab === "content" && <ContentTab b={b} />}
+        {tab === "content" && <ContentTab b={b} onDuplicate={() => void duplicate.run()} duplicating={duplicate.busy} />}
         {tab === "settings" && <div className="pad"><MetaGrid items={settingsItems(b, segName, topics.data?.data.find((t) => t.id === b.topic_id)?.name, firstBounceUsed(evList))} /></div>}
       </div>
 
@@ -559,7 +568,7 @@ function Links({ id }: { id: string }) {
 
 /* ---------- content ---------- */
 
-function ContentTab({ b }: { b: Broadcast }) {
+function ContentTab({ b, onDuplicate, duplicating }: { b: Broadcast; onDuplicate: () => void; duplicating: boolean }) {
   const settings = useApi<Settings>(settingsApi.path());
   const preview = usePreview({
     html: b.html ?? "", subject: b.subject ?? "", previewText: b.preview_text, text: b.text,
@@ -567,6 +576,12 @@ function ContentTab({ b }: { b: Broadcast }) {
   });
   return (
     <Section pad className="!mt-0">
+      {b.outbox.state !== "scheduled" && (
+        <div className="flex items-center justify-between gap-3 pb-4 mb-4 border-b border-line">
+          <p className="text-[13px] text-muted">Content is locked once sending starts. Duplicate this broadcast to change it.</p>
+          <Button size="sm" icon={<Copy size={13} />} busy={duplicating} onClick={onDuplicate}>Duplicate</Button>
+        </div>
+      )}
       <InboxLine from={b.from} subject={preview.subject} previewText={preview.previewText} />
       <div className="pt-6">
         {b.html ? <PreviewFrame html={preview.html} device="desktop" theme="light" /> : <p className="text-[13px] text-muted">This broadcast has no HTML content.</p>}

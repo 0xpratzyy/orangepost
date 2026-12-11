@@ -100,7 +100,7 @@ ${link ? `<p><a href="${escapeHtml(link)}">Open the broadcast</a></p>` : ""}
         text: lines.join("\n"),
         tags: [{ name: "outbox_alert", value: "pause" }],
       },
-      { apiKeyId: null, baseUrl: null, idempotencyKey: `alert:pause:${broadcast.id}:${pause.pausedAt ?? "na"}` },
+      { apiKeyId: null, baseUrl: null, system: true, idempotencyKey: `alert:pause:${broadcast.id}:${pause.pausedAt ?? "na"}` },
     );
     return { sent: true, id: res.id };
   } catch (e) {

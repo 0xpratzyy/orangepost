@@ -6,13 +6,19 @@ import { handleWebhookBatch } from "./consumers/webhooks";
 import type { AppEnv, Env, WebhookJob } from "./env";
 import { ApiError, errorResponse } from "./errors";
 import { runCron } from "./lib/cron";
+import { handleInboundEmail } from "./lib/inbound";
+import { requestLogger } from "./lib/request-log";
 import { learnPublicUrl } from "./lib/public-url";
 import { apiKeys } from "./routes/api-keys";
+import { assets, publicAssets } from "./routes/assets";
 import { audiences } from "./routes/audiences";
 import { broadcasts } from "./routes/broadcasts";
 import { contactProperties } from "./routes/contact-properties";
 import { contacts } from "./routes/contacts";
 import { emails } from "./routes/emails";
+import { logs } from "./routes/logs";
+import { receiving } from "./routes/receiving";
+import { usage } from "./routes/usage";
 import { segments } from "./routes/segments";
 import { settingsRoute } from "./routes/settings";
 import { setup } from "./routes/setup";
@@ -41,10 +47,14 @@ app.use("*", async (c, next) => {
   return next();
 });
 
+// Request log: records authenticated API calls after the response (waitUntil), see lib/request-log.ts.
+app.use("*", requestLogger);
+
 // Public routes: health, open/click tracking, hosted unsubscribe / preference page.
 app.get("/health", (c) => c.json({ ok: true, name: "outbox" }));
 app.route("/t", tracking);
 app.route("/u", unsubscribePage);
+app.route("/a", publicAssets); // uploaded editor images, served to mail clients
 
 // Auth: sending-only keys may POST /emails and /emails/batch; everything else needs full access.
 app.use("/emails/*", auth);
@@ -62,19 +72,22 @@ const MANAGEMENT_PREFIXES = [
   "/audiences",
   "/contacts",
   "/segments",
+  "/assets", // editor image uploads (the public /a/:id below needs no auth)
   "/topics",
   "/contact-properties",
   "/templates",
   "/suppressions",
   "/settings",
-  "/logs", // P2
-  "/usage", // P2
+  "/logs",
+  "/usage",
 ];
 for (const p of MANAGEMENT_PREFIXES) {
   app.use(p, auth, requireFullAccess);
   app.use(`${p}/*`, auth, requireFullAccess);
 }
 
+// Received email first, so GET /emails/:id never swallows /emails/receiving.
+app.route("/emails/receiving", receiving);
 app.route("/emails", emails);
 app.route("/api-keys", apiKeys);
 app.route("/webhooks", webhooks);
@@ -86,15 +99,15 @@ app.route("/broadcasts", broadcasts);
 app.route("/audiences", audiences); // legacy aliases onto segments + contacts
 app.route("/contacts", contacts); // includes /contacts/imports, /:id/segments, /:id/topics
 app.route("/segments", segments);
+app.route("/assets", assets);
 app.route("/topics", topics);
 app.route("/contact-properties", contactProperties);
 app.route("/templates", templates);
 app.route("/suppressions", suppressions);
 app.route("/settings", settingsRoute); // [ext] postal address, alert email, preference page, defaults
 
-// Resend endpoints Outbox does not implement (P2): a clear 404 instead of "Route not found".
-for (const p of ["/logs", "/logs/*", "/usage", "/usage/*"])
-  app.all(p, (c) => errorResponse(c, new ApiError(404, "not_found", `${c.req.method} ${c.req.path} is not available in Outbox yet`)));
+app.route("/logs", logs);
+app.route("/usage", usage);
 
 /** Concrete (non-middleware) routes as regexes, built on first use: a known path with another method → 405. */
 let routeMatchers: RegExp[] | null = null;
@@ -122,6 +135,16 @@ export default {
   async queue(batch: MessageBatch<unknown>, env: Env) {
     if (batch.queue.startsWith("outbox-webhooks")) return handleWebhookBatch(batch as MessageBatch<WebhookJob>, env);
     return handleEmailEventBatch(batch as MessageBatch<CfEmailEvent>, env);
+  },
+
+  // Cloudflare Email Routing -> "Send to a Worker". Stores the message and fires email.received.
+  async email(message: ForwardableEmailMessage, env: Env) {
+    try {
+      await handleInboundEmail(env, message);
+    } catch (e) {
+      console.error("inbound email failed", e instanceof Error ? e.message : e);
+      message.setReject("Temporary failure storing this message");
+    }
   },
 
   async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {

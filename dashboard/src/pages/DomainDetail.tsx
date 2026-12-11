@@ -402,6 +402,21 @@ export function DomainDetail({ id }: { id: string; name?: string }) {
   const policy = useAction((p: string) => domainsApi.update(domainId, { transactional_policy: p }), {
     success: "Policy saved", onSuccess: () => detail.reload(),
   });
+  /* Per-domain tracking: optimistic, rolled back if the PATCH fails. */
+  const [trackBusy, setTrackBusy] = useState<null | "open_tracking" | "click_tracking">(null);
+  const setTracking = async (key: "open_tracking" | "click_tracking", on: boolean) => {
+    if (!d || trackBusy) return;
+    setTrackBusy(key);
+    detail.mutate((x) => (x ? { ...x, [key]: on } : x));
+    try {
+      await domainsApi.update(domainId, { [key]: on });
+      toast.success(key === "open_tracking" ? `Open tracking ${on ? "on" : "off"}` : `Click tracking ${on ? "on" : "off"}`);
+      detail.reload();
+    } catch (e) {
+      detail.mutate((x) => (x ? { ...x, [key]: !on } : x));
+      toast.error("Couldn't save tracking", { body: (e as Error).message });
+    } finally { setTrackBusy(null); }
+  };
   const remove = useAction(() => domainsApi.remove(domainId), { success: "Domain removed from Outbox", onSuccess: () => navigate("/domains") });
   const { copy } = useCopy();
 
@@ -606,11 +621,11 @@ export function DomainDetail({ id }: { id: string; name?: string }) {
         </div>
         <h3 className="eyebrow mt-8 mb-2">Advanced</h3>
         <div className="divide-y divide-line border-t border-line">
-          <SettingRow title="Open tracking" description={<>Adds a tracking pixel. Global for now: set <span className="mono text-fg-2">TRACK_OPENS</span> in wrangler.jsonc.</>}>
-            <div className="flex items-center gap-3 md:justify-end"><span className="text-[12px] text-faint">{d?.open_tracking ? "On" : "Off"}</span><Toggle checked={!!d?.open_tracking} onChange={() => {}} label="Open tracking" disabled /></div>
+          <SettingRow title="Open tracking" description={<>Adds a tracking pixel to mail sent from this domain. This overrides the global default (<span className="mono text-fg-2">TRACK_OPENS</span>).</>}>
+            <div className="flex items-center gap-3 md:justify-end"><span className="text-[12px] text-faint">{d?.open_tracking ? "On" : "Off"}</span><Toggle checked={!!d?.open_tracking} onChange={(v) => void setTracking("open_tracking", v)} label="Open tracking" disabled={!d || trackBusy !== null} /></div>
           </SettingRow>
-          <SettingRow title="Click tracking" description={<>Rewrites links through <span className="mono text-fg-2">/t</span>. Global for now: set <span className="mono text-fg-2">TRACK_CLICKS</span> in wrangler.jsonc.</>}>
-            <div className="flex items-center gap-3 md:justify-end"><span className="text-[12px] text-faint">{d?.click_tracking ? "On" : "Off"}</span><Toggle checked={!!d?.click_tracking} onChange={() => {}} label="Click tracking" disabled /></div>
+          <SettingRow title="Click tracking" description={<>Rewrites links through <span className="mono text-fg-2">/t</span> for mail sent from this domain. This overrides the global default (<span className="mono text-fg-2">TRACK_CLICKS</span>).</>}>
+            <div className="flex items-center gap-3 md:justify-end"><span className="text-[12px] text-faint">{d?.click_tracking ? "On" : "Off"}</span><Toggle checked={!!d?.click_tracking} onChange={(v) => void setTracking("click_tracking", v)} label="Click tracking" disabled={!d || trackBusy !== null} /></div>
           </SettingRow>
         </div>
       </Section>}

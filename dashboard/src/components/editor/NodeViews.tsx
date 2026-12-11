@@ -4,6 +4,8 @@ import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } f
 import { NodeViewContent, NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { ArrowsVertical, ImageSquare, LinkSimple, WarningCircle } from "@phosphor-icons/react";
 import { RESERVED_VARIABLES, safeHref, safeSrc } from "./doc";
+import { PublicUrlNote, UploadBar, UploadButton, useImageUpload } from "./ImageUpload";
+import { imageAttrsFor, imageFilesFrom, isInboxReachable } from "./upload";
 import { caretAfter } from "./commands";
 import { useEditorEnv } from "./store";
 import { clamp } from "./styles";
@@ -32,59 +34,92 @@ export function ButtonView({ node, editor }: NodeViewProps) {
 
 export function ImageView({ node, updateAttributes, editor, selected, getPos }: NodeViewProps) {
   const { src: rawSrc, alt, width, widthUnit, align, href } = node.attrs as { src: string; alt: string; width: number; widthUnit: "%" | "px"; align: string; href: string };
+  const { styles } = useEditorEnv();
   // Only what the serializer will send is drawn: a data:/relative/cid: source shows the URL field instead.
   const src = safeSrc(rawSrc);
   const unsupported = !!rawSrc && !src;
   const [draft, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [broken, setBroken] = useState(false);
+  const [over, setOver] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   useEffect(() => setBroken(false), [src]);
   useEffect(() => {
     if (!src && selected && editor.isEditable && editor.isFocused) input.current?.focus();
   }, [src, selected, editor]);
 
+  const commit = (attrs: Record<string, unknown>) => {
+    setError(null);
+    updateAttributes(attrs);
+    // The URL field unmounts with this view: hand the keyboard back to the editor, caret right below the image.
+    const pos = typeof getPos === "function" ? getPos() : undefined;
+    requestAnimationFrame(() => {
+      if (editor.isDestroyed) return;
+      if (typeof pos === "number") caretAfter(editor, pos);
+      else editor.commands.focus();
+    });
+  };
+  const up = useImageUpload((asset) => commit(imageAttrsFor(asset, styles.width - styles.padding * 2)));
+
   if (!src) {
-    const commit = (clean: string) => {
-      setError(null);
-      updateAttributes({ src: clean });
-      // The URL field unmounts with this view: hand the keyboard back to the editor, caret right below the image.
-      const pos = typeof getPos === "function" ? getPos() : undefined;
-      requestAnimationFrame(() => {
-        if (editor.isDestroyed) return;
-        if (typeof pos === "number") caretAfter(editor, pos);
-        else editor.commands.focus();
-      });
-    };
     const apply = () => {
       const clean = safeSrc(draft);
       if (!clean) { setError("Use an https:// image URL."); return; }
-      commit(clean);
+      commit({ src: clean });
     };
+    const takeFiles = (files: File[]) => { const f = files[0]; if (f) void up.run(f); };
+    const uploading = up.pct !== null;
     return (
       <NodeViewWrapper className="ox-block ox-img-block" data-align={align}>
-        <div className="ox-img-empty" data-error={error ? "" : undefined}>
+        <div
+          className="ox-img-empty" data-error={error || up.error ? "" : undefined} data-over={over || undefined}
+          onDragOver={(e) => { if (editor.isEditable && Array.from(e.dataTransfer.types).includes("Files")) { e.preventDefault(); e.stopPropagation(); setOver(true); } }}
+          onDragLeave={() => setOver(false)}
+          onDrop={(e) => {
+            setOver(false);
+            const files = imageFilesFrom(e.dataTransfer);
+            if (!editor.isEditable || !files.length) return;
+            e.preventDefault(); e.stopPropagation();
+            takeFiles(files);
+          }}
+        >
           <ImageSquare size={22} weight="light" />
           {editor.isEditable ? (
-            <>
-              <span className="ox-img-empty-title">{alt ? alt : "Image"}</span>
-              <span className="ox-img-row">
-                <input
-                  ref={input} className="ox-img-input" placeholder="Paste an image URL" value={draft} spellCheck={false}
-                  onChange={(e) => { setDraft(e.target.value); setError(null); }}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") { e.preventDefault(); apply(); }
-                    if (e.key === "Escape") { e.preventDefault(); editor.commands.focus(); }
-                  }}
-                  onPaste={(e) => {
-                    const text = e.clipboardData.getData("text").trim();
-                    if (safeSrc(text)) { e.preventDefault(); setDraft(text); commit(safeSrc(text)); }
-                  }}
-                />
-                <button type="button" className="ox-img-add" onClick={apply} disabled={!draft.trim()}>Add</button>
-              </span>
-              <span className="ox-img-hint">{error ?? (unsupported ? "That source can't be sent (data:, relative or cid: links). Use a public https:// URL." : "PNG, JPG or GIF hosted anywhere public. Uploads come later.")}</span>
-            </>
+            uploading ? (
+              <>
+                <span className="ox-img-empty-title ox-truncate mono">{up.name}</span>
+                <UploadBar pct={up.pct!} />
+                <span className="ox-img-hint mono">{Math.round(up.pct! * 100)}%</span>
+              </>
+            ) : (
+              <>
+                <span className="ox-img-empty-title">{alt ? alt : "Image"}</span>
+                <span className="ox-img-row">
+                  <input
+                    ref={input} className="ox-img-input" placeholder="Paste an image URL" value={draft} spellCheck={false}
+                    onChange={(e) => { setDraft(e.target.value); setError(null); up.clearError(); }}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") { e.preventDefault(); apply(); }
+                      if (e.key === "Escape") { e.preventDefault(); editor.commands.focus(); }
+                    }}
+                    onPaste={(e) => {
+                      const files = imageFilesFrom(e.clipboardData, { requireNoText: true });
+                      if (files.length) { e.preventDefault(); e.stopPropagation(); takeFiles(files); return; }
+                      const text = e.clipboardData.getData("text").trim();
+                      if (safeSrc(text)) { e.preventDefault(); setDraft(text); commit({ src: safeSrc(text) }); }
+                    }}
+                  />
+                  <button type="button" className="ox-img-add" onClick={apply} disabled={!draft.trim()}>Add</button>
+                </span>
+                <span className="ox-img-or">
+                  <UploadButton onFiles={takeFiles}>Upload image</UploadButton>
+                  <span className="ox-img-hint">or drop or paste one</span>
+                </span>
+                <span className="ox-img-hint">
+                  {up.error ?? error ?? (unsupported ? "That source can't be sent (data:, relative or cid: links). Use a public https:// URL." : "PNG, JPG, GIF or WebP. Large images are resized to 1200 px wide.")}
+                </span>
+              </>
+            )
           ) : (
             <span className="ox-img-empty-title">{unsupported ? "Image source can't be sent" : "Image without a URL"}</span>
           )}
@@ -94,6 +129,7 @@ export function ImageView({ node, updateAttributes, editor, selected, getPos }: 
   }
 
   const w = widthUnit === "px" ? `${Math.max(16, Number(width) || 100)}px` : `${clamp(Number(width) || 100, 10, 100)}%`;
+  const local = editor.isEditable && !isInboxReachable(src);
   return (
     <NodeViewWrapper className="ox-block ox-img-block" data-align={align}>
       {broken ? (
@@ -106,6 +142,7 @@ export function ImageView({ node, updateAttributes, editor, selected, getPos }: 
         <img className="ox-img" src={src} alt={alt} style={{ width: w }} draggable={false} onError={() => setBroken(true)} />
       )}
       {href && <span className="ox-flag ox-flag-img" contentEditable={false} title={href}><LinkSimple size={11} weight="bold" /> Linked</span>}
+      {local && !broken && <span contentEditable={false}><PublicUrlNote /></span>}
     </NodeViewWrapper>
   );
 }

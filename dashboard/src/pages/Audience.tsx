@@ -33,12 +33,23 @@ const API: Record<Tab, ApiCall[]> = {
 const PRIMARY: Record<Tab, string> = { contacts: "Add contact", segments: "New segment", topics: "New topic", properties: "New property" };
 
 export default function Audience({ tab: tabProp, id }: { tab?: string; id?: string }) {
-  const tab: Tab = TABS.includes(tabProp as Tab) ? (tabProp as Tab) : "contacts";
+  const known = tabProp == null || TABS.includes(tabProp as Tab);
+  const tab: Tab = known ? ((tabProp as Tab | undefined) ?? "contacts") : "contacts";
   const [newParam] = useQueryParam("new");
   const [adding, setAdding] = useState(false);
   const [created, setCreated] = useState(0);
   const counts = useTabCounts();
 
+  // An unknown tab (typo in the URL) is a not-found page, not a silent fall back to Contacts.
+  if (!known) {
+    return (
+      <div className="pad pt-6">
+        <h1 className="t-h1">Page not found</h1>
+        <p className="text-[13px] text-muted mt-1">There is no <span className="mono text-fg-2">{tabProp}</span> tab in Audience.</p>
+        <div className="mt-4"><Button to="/audience">Back to Audience</Button></div>
+      </div>
+    );
+  }
   if (tab === "segments" && id) return <SegmentDetail id={id} />;
 
   const creating = newParam === "1";

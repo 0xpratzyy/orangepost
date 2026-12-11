@@ -249,6 +249,14 @@ broadcasts.post("/", async (c) => {
   const { cols } = await columnsFromBody(c, body, null, bd);
   if (!has(body, "safety")) Object.assign(cols, bd.safety);
   if (cols.day_gap_hours === undefined) cols.day_gap_hours = bd.day_gap_hours;
+  // No `warmup` field at all: Settings > Delivery decides. An explicit `warmup: null` (or mode none) still means all at once.
+  if (!has(body, "warmup") && bd.delivery_mode === "gradual") {
+    cols.ramp_mode = "schedule";
+    cols.warmup_schedule = JSON.stringify(bd.warmup_schedule);
+    cols.daily_cap = null;
+    cols.ramp_start = null;
+    cols.ramp_multiplier = null;
+  }
   if (!has(body, "window") && defaults.default_window_start && defaults.default_window_end) {
     const s = parseHM(defaults.default_window_start);
     const e = parseHM(defaults.default_window_end);

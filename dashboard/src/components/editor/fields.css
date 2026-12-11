@@ -68,3 +68,9 @@
 .oxf-range:active::-webkit-slider-thumb { transform: scale(1.15); }
 .oxf-range:focus-visible { outline: none; }
 .oxf-range:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--line-focus); outline-offset: 2px; }
+
+/* image upload (block settings) */
+.oxf-upload { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; min-width: 0; }
+.oxf-upload-busy { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.oxf-upload-busy .ox-upbar { width: 120px; }
+.oxf-upload-err { font-size: 11.5px; color: var(--danger); }

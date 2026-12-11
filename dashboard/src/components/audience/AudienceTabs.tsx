@@ -1,11 +1,12 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, ArrowUpRight, PencilSimple, Trash } from "@phosphor-icons/react";
+import { ArrowRight, ArrowUpRight, Funnel, PencilSimple, Trash } from "@phosphor-icons/react";
 import {
   Button, CodeBlock, DataTable, Empty, ErrorState, Field, Input, Modal, NotFound, Num, PageHeader, Segmented, Skeleton, Textarea, Time, fmtInt, fmtRate, useAction, type Col,
 } from "../../ui";
 import { propertiesApi, segmentsApi, topicsApi, useApi, type ContactProperty, type List, type Segment, type Topic, type TopicInput } from "../../api";
 import { href, navigate } from "../../router";
 import { ContactsTable } from "./ContactsTable";
+import { FilterBuilder, draftFrom, describeFilter, emptyDraft, toFilter, type FilterDraft } from "./FilterBuilder";
 import { ApiButton } from "./shared";
 
 /* Segments, Topics and Properties tabs, plus the segment detail view (#/audience/segments/:id). */
@@ -21,7 +22,12 @@ const origin = () => window.location.origin;
 export function SegmentsTab({ creating, onCreateDone }: { creating: boolean; onCreateDone: () => void }) {
   const list = useApi<List<SegmentRow>>(segmentsApi.listPath(), 60000);
   const cols: Col<SegmentRow>[] = [
-    { id: "name", head: "Name", w: "minmax(180px, 2fr)", sort: (r) => r.name.toLowerCase(), cell: (r) => <span className="truncate block text-[13px] font-medium text-fg">{r.name}</span> },
+    { id: "name", head: "Name", w: "minmax(180px, 2fr)", sort: (r) => r.name.toLowerCase(), cell: (r) => (
+      <span className="flex items-center gap-2 min-w-0">
+        <span className="truncate text-[13px] font-medium text-fg">{r.name}</span>
+        {r.dynamic && r.filter && <span className="shrink-0 inline-flex items-center gap-1 text-[11.5px] text-muted" title={describeFilter(r.filter)}><Funnel size={11} />Filter</span>}
+      </span>
+    ) },
     { id: "contacts", head: "Contacts", w: "96px", right: true, sort: (r) => r.contacts_count ?? 0, cell: (r) => <Num className="text-[12.5px] text-fg-2">{fmtInt(r.contacts_count ?? 0)}</Num> },
     { id: "sub", head: "Subscribed", w: "104px", right: true, hideBelow: "md", sort: (r) => (r.contacts_count ? (r.subscribed_count ?? 0) / r.contacts_count : 0), cell: (r) => <Num className="text-[12.5px] text-muted">{fmtRate(r.subscribed_count ?? 0, r.contacts_count ?? 0)}</Num> },
     { id: "used", head: "Used by", w: "120px", right: true, hideBelow: "lg", cell: (r) => (r.broadcasts_count ? <span className="text-[12.5px] text-fg-2"><Num>{r.broadcasts_count}</Num> {r.broadcasts_count === 1 ? "broadcast" : "broadcasts"}</span> : <span className="text-faint">—</span>) },
@@ -32,16 +38,51 @@ export function SegmentsTab({ creating, onCreateDone }: { creating: boolean; onC
       <DataTable<SegmentRow>
         rows={list.data?.data} rowKey={(r) => r.id} columns={cols} loading={list.loading} error={list.err} onRetry={list.reload} errorTitle="Couldn't load segments" noun="segment"
         rowHref={(r) => `/audience/segments/${r.id}`} rowLabel={(r) => `Open segment ${r.name}`}
-        empty={<Empty title="No segments yet" description="A segment is the list a broadcast goes to. Create one, then import a CSV into it." action={<Button variant="primary" onClick={() => navigate("/audience/segments?new=1")}>New segment</Button>} />}
+        empty={<Empty title="No segments yet" description="A segment is the list a broadcast goes to. Import a CSV into one, or build it from a filter such as email ends with @example.com." action={<Button variant="primary" onClick={() => navigate("/audience/segments?new=1")}>New segment</Button>} />}
         sparse={{ link: <a className="link" href={href("/audience/import")}>Import contacts into a segment <ArrowRight size={12} /></a> }}
       />
-      <NameModal
-        open={creating} onClose={onCreateDone} title="New segment" sub="Group contacts for a broadcast. Filters come later; for now, add contacts by import or the bulk bar."
-        cta="Create segment" placeholder="Waitlist · December"
-        onSubmit={async (name) => { const r = await segmentsApi.create({ name }); list.reload(); return r.id; }}
-        onDone={(id) => id && navigate(`/audience/segments/${id}`)}
-      />
+      <SegmentModal open={creating} onClose={onCreateDone} onSaved={(id) => { list.reload(); if (id) navigate(`/audience/segments/${id}`); }} />
     </>
+  );
+}
+
+/** Create a segment (by hand or by filter), or edit a filter segment's name and rules. */
+function SegmentModal({ open, onClose, segment, onSaved }: { open: boolean; onClose: () => void; segment?: SegmentRow | null; onSaved: (id: string | null) => void }) {
+  const [name, setName] = useState("");
+  const [byFilter, setByFilter] = useState(false);
+  const [draft, setDraft] = useState<FilterDraft>(emptyDraft);
+  useEffect(() => {
+    if (!open) return;
+    setName(segment?.name ?? "");
+    setByFilter(!!segment?.filter);
+    setDraft(draftFrom(segment?.filter));
+  }, [open, segment]);
+  const filter = byFilter ? toFilter(draft) : null;
+  const ready = !!name.trim() && (!byFilter || !!filter);
+  const save = useAction(async () => {
+    if (segment) { await segmentsApi.update(segment.id, { name: name.trim(), filter }); return segment.id; }
+    return (await segmentsApi.create({ name: name.trim(), ...(filter ? { filter } : {}) })).id;
+  }, { success: segment ? "Segment saved" : undefined, toastOnError: false, onSuccess: (id) => { onClose(); onSaved(id ?? null); } });
+  const submit = () => { if (ready && !save.busy) void save.run(); };
+  return (
+    <Modal
+      open={open} onClose={onClose} width={byFilter ? 680 : 480} title={segment ? "Edit segment" : "New segment"}
+      sub={byFilter ? "Members are every contact that matches the rules, now and as contacts change." : "Group contacts for a broadcast. Add them by import or the bulk bar."}
+      footer={<><Button variant="ghost" kbd="Esc" onClick={onClose}>Cancel</Button><Button variant="primary" busy={save.busy} disabled={!ready} onClick={submit}>{segment ? "Save" : "Create segment"}</Button></>}
+    >
+      <form className="grid gap-4 grid-cols-[minmax(0,1fr)]" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+        <Field label="Name" htmlFor="sg-name" error={save.field === "name" ? save.error : null}>
+          <Input id="sg-name" autoFocus value={name} maxLength={100} onChange={(e) => setName(e.target.value)} placeholder="Waitlist · December" invalid={save.field === "name"} />
+        </Field>
+        {!segment && (
+          <Field label="Members" hint={byFilter ? "A filter segment can't be edited by hand: add or remove people by changing the rules." : "You choose who is in it."}>
+            <Segmented label="How members are chosen" value={byFilter ? "filter" : "manual"} onChange={(v) => setByFilter(v === "filter")} options={[{ id: "manual", label: "Added by hand" }, { id: "filter", label: "By filter" }]} />
+          </Field>
+        )}
+        {byFilter && <FilterBuilder value={draft} onChange={setDraft} />}
+        {save.error && save.field !== "name" && <p className="field-error">{save.error}</p>}
+      </form>
+    </Modal>
   );
 }
 
@@ -67,30 +108,37 @@ function NameModal({ open, onClose, title, sub, cta, placeholder, initial = "", 
 export function SegmentDetail({ id }: { id: string }) {
   const seg = useApi<SegmentRow>(segmentsApi.getPath(id));
   const [renaming, setRenaming] = useState(false);
+  const [editing, setEditing] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const remove = useAction(() => segmentsApi.remove(id), { success: "Segment deleted. Contacts were kept.", onSuccess: () => navigate("/audience/segments") });
   if (seg.loading) return <><PageHeader.Skeleton back /><div className="pad"><Skeleton h={32} w="50%" /></div></>;
   if (seg.notFound) return <NotFound noun="Segment" id={id} back={{ to: "/audience/segments", label: "Segments" }} />;
   if (!seg.data) return <><PageHeader title="Segment" back={{ to: "/audience/segments", label: "Segments" }} /><div className="pad"><ErrorState title="Couldn't load this segment" error={seg.err} onRetry={seg.reload} /></div></>;
   const s = seg.data;
+  const dyn = s.dynamic && s.filter ? s.filter : null;
   return (
     <>
       <PageHeader
-        back={{ to: "/audience/segments", label: "Segments" }} eyebrow="Segment" title={s.name}
-        sub={<><Num>{fmtInt(s.contacts_count ?? 0)}</Num> contacts · <Num>{fmtInt(s.subscribed_count ?? 0)}</Num> can receive broadcasts{s.broadcasts_count ? <> · used by <Num>{s.broadcasts_count}</Num> {s.broadcasts_count === 1 ? "broadcast" : "broadcasts"}</> : null}</>}
+        back={{ to: "/audience/segments", label: "Segments" }} eyebrow={dyn ? "Segment · filter" : "Segment"} title={s.name}
+        sub={<>{dyn && <><span className="text-fg-2">{describeFilter(dyn)}</span> · </>}<Num>{fmtInt(s.contacts_count ?? 0)}</Num> contacts · <Num>{fmtInt(s.subscribed_count ?? 0)}</Num> can receive broadcasts{s.broadcasts_count ? <> · used by <Num>{s.broadcasts_count}</Num> {s.broadcasts_count === 1 ? "broadcast" : "broadcasts"}</> : null}</>}
         actions={
           <>
             <ApiButton title="Segment API" calls={[
               { method: "GET", path: `/segments/${s.id}/contacts`, node: `const { data } = await resend.contacts.list({ segmentId: "${s.id}" });` },
-              { method: "PATCH", path: `/segments/${s.id}`, body: { name: s.name } },
+              { method: "PATCH", path: `/segments/${s.id}`, body: dyn ? { name: s.name, filter: dyn } : { name: s.name } },
             ]} />
-            <Button icon={<PencilSimple size={14} />} onClick={() => setRenaming(true)}>Rename</Button>
+            {dyn ? (
+              <Button icon={<Funnel size={14} />} onClick={() => setEditing(true)}>Edit filter</Button>
+            ) : (
+              <Button icon={<PencilSimple size={14} />} onClick={() => setRenaming(true)}>Rename</Button>
+            )}
             <Button variant="danger" icon={<Trash size={14} />} onClick={() => setDeleting(true)}>Delete</Button>
-            <Button variant="primary" to={`/audience/import?segment=${encodeURIComponent(s.id)}`}>Import CSV</Button>
+            {!dyn && <Button variant="primary" to={`/audience/import?segment=${encodeURIComponent(s.id)}`}>Import CSV</Button>}
           </>
         }
       />
-      <ContactsTable segmentId={s.id} showStats={false} />
+      <ContactsTable segmentId={s.id} showStats={false} onEditFilter={dyn ? () => setEditing(true) : undefined} />
+      <SegmentModal open={editing} onClose={() => setEditing(false)} segment={s} onSaved={() => seg.reload()} />
       <NameModal open={renaming} onClose={() => setRenaming(false)} title="Rename segment" cta="Save" initial={s.name} onSubmit={async (name) => { await segmentsApi.rename(s.id, name); seg.reload(); }} />
       <Modal
         open={deleting} onClose={() => setDeleting(false)} title="Delete this segment?"

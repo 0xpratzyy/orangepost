@@ -27,7 +27,7 @@ export const SLASH_ITEMS: SlashItem[] = [
   { id: "orderedList", title: "Numbered list", description: "Ordered list", group: "Text", icon: ListNumbers, hint: "1.", keywords: "ol ordered numbers" },
   { id: "blockquote", title: "Quote", description: "Indented quotation", group: "Text", icon: Quotes, hint: ">", keywords: "blockquote citation" },
   { id: "codeBlock", title: "Code block", description: "Monospace block", group: "Text", icon: CodeBlock, hint: "```", keywords: "pre code snippet" },
-  { id: "image", title: "Image", description: "From a URL", group: "Media", icon: Image, keywords: "picture photo img logo" },
+  { id: "image", title: "Image", description: "Upload or paste a URL", group: "Media", icon: Image, keywords: "picture photo img logo" },
   { id: "button", title: "Button", description: "Call to action link", group: "Media", icon: CursorClick, keywords: "cta link action" },
   { id: "columns", title: "Two columns", description: "Side by side, stacks on mobile", group: "Layout", icon: Columns, keywords: "grid split layout 50" },
   { id: "columnsSidebar", title: "Sidebar columns", description: "One third and two thirds", group: "Layout", icon: SidebarSimple, keywords: "grid split layout 33 67 media" },

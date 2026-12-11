@@ -101,7 +101,8 @@ export function localMinutes(date: Date, tz = "UTC"): number {
  * the cron does (lib/broadcasts.ts processBroadcast): sends only inside the window at the pacing rate (≤ 20 a
  * minute, hourly cap), a day that does not fit spills into the next window, the day closes one tick after its
  * last send, and the next day starts at the first in-window time ≥ close + gap on a later local date
- * (nextSendTime) — mid-window when that is where the gap ends.
+ * (nextSendTime) — mid-window when that is where the gap ends. With no window the next day starts exactly when the
+ * gap has elapsed (no "later date" rule).
  */
 export function rampClock(t: RampTiming = {}, gapHours?: number | null) {
   const s = hmMinutes(t.window_start);
@@ -140,8 +141,12 @@ export function rampClock(t: RampTiming = {}, gapHours?: number | null) {
       }
       return at + 1;
     },
-    /** When the next day starts after a day closed at `closedAt`. */
+    /**
+     * When the next day starts after a day closed at `closedAt`. With a send window: the first in-window time >= close
+     * + gap on a later local date. With no window (all day) and a gap > 0: exactly close + gap, not the next midnight. A 0 h gap keeps the later-date rule, or days would merge.
+     */
     next(closedAt: number): number {
+      if (ws === 0 && we === 1440 && gap > 0) return closedAt + gap;
       return open(closedAt + gap, Math.floor(closedAt / 1440));
     },
   };

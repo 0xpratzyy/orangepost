@@ -22,29 +22,37 @@ const STATUS_OPTIONS = [
   { value: "suppressed", label: "Any suppression" },
 ];
 
-/** Pasted lists: look each address up (max 100), so the table shows exactly those contacts. */
+/** Pasted lists: look each address up (max 100), so the table shows exactly those contacts.
+ *  Only a 404 means "not a contact"; any other failure (network, 5xx) is surfaced as an error with retry. */
 function useEmailLookup(emails: string[] | null) {
-  const [state, setState] = useState<{ rows?: Row[]; missing: string[]; loading: boolean; key: string }>({ missing: [], loading: false, key: "" });
+  const [state, setState] = useState<{ rows?: Row[]; missing: string[]; error?: unknown; failed: number; loading: boolean; key: string }>({ missing: [], failed: 0, loading: false, key: "" });
+  const [tick, setTick] = useState(0);
   const key = emails?.join(",") ?? "";
   useEffect(() => {
-    if (!emails?.length) { setState({ missing: [], loading: false, key: "" }); return; }
+    if (!emails?.length) { setState({ missing: [], failed: 0, loading: false, key: "" }); return; }
     let alive = true;
-    setState({ missing: [], loading: true, key });
+    setState({ missing: [], failed: 0, loading: true, key });
     const list = emails.slice(0, 100);
     void pool(list, 6, (e) => contactsApi.get(e)).then((res) => {
       if (!alive) return;
       const rows: Row[] = [];
       const missing: string[] = [];
-      res.forEach((r, i) => (r.status === "fulfilled" ? rows.push(r.value as Row) : missing.push(list[i]!)));
-      setState({ rows, missing, loading: false, key });
+      let error: unknown;
+      let failed = 0;
+      res.forEach((r, i) => {
+        if (r.status === "fulfilled") rows.push(r.value as Row);
+        else if ((r.reason as { status?: number } | undefined)?.status === 404) missing.push(list[i]!);
+        else { failed += 1; error ??= r.reason; }
+      });
+      setState({ rows, missing, error, failed, loading: false, key });
     });
     return () => { alive = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key]);
-  return state;
+  }, [key, tick]);
+  return { ...state, retry: () => setTick((t) => t + 1) };
 }
 
-export function ContactsTable({ segmentId, showStats = true, refreshKey = 0 }: { segmentId?: string; showStats?: boolean; refreshKey?: number }) {
+export function ContactsTable({ segmentId, showStats = true, refreshKey = 0, onEditFilter }: { segmentId?: string; showStats?: boolean; refreshKey?: number; onEditFilter?: () => void }) {
   const [q, setQ] = useQueryParam("q");
   const [segParam, setSeg] = useQueryParam("segment");
   const [status, setStatus] = useQueryParam("status");
@@ -69,6 +77,8 @@ export function ContactsTable({ segmentId, showStats = true, refreshKey = 0 }: {
   const topics = useApi<List<Topic>>(topicsApi.listPath());
   const running = useApi<List<ContactImport>>(showStats ? importsApi.listPath({ limit: 5 }) : null, 5000);
 
+  // A filter segment's members come from its rules: nobody is removed by hand, and it is never a target for "add to segment".
+  const dynamicSeg = !!seg && !!segs.data?.data.find((x) => x.id === seg && x.dynamic);
   const rows: Row[] | undefined = pasted ? lookup.rows : list.data?.data;
   const filtered = !!(q || (!segmentId && seg) || status || topic);
   const drawerId = drawer.startsWith("contact:") ? drawer.slice(8) : null;
@@ -207,6 +217,7 @@ export function ContactsTable({ segmentId, showStats = true, refreshKey = 0 }: {
         <p className="pad text-[12px] text-muted pb-2">
           Matched <Num>{fmtInt(lookup.rows?.length ?? 0)}</Num> of <Num>{fmtInt(Math.min(pasted.length, 100))}</Num> pasted addresses
           {lookup.missing.length > 0 && <> · <span className="text-warn"><Num>{fmtInt(lookup.missing.length)}</Num> not found</span> <span className="text-faint">({lookup.missing.slice(0, 3).join(", ")}{lookup.missing.length > 3 ? "…" : ""})</span></>}
+          {lookup.failed > 0 && <> · <span style={{ color: "var(--danger)" }}><Num>{fmtInt(lookup.failed)}</Num> couldn't be checked</span> <button type="button" className="link" onClick={lookup.retry}>Retry</button></>}
           {pasted.length > 100 && <> · only the first <Num>100</Num> are looked up</>}
         </p>
       )}
@@ -216,9 +227,9 @@ export function ContactsTable({ segmentId, showStats = true, refreshKey = 0 }: {
         rowKey={(r) => r.id}
         columns={cols}
         loading={pasted ? lookup.loading : list.loading}
-        error={pasted ? undefined : list.err}
+        error={pasted ? (lookup.failed > 0 && !lookup.rows?.length ? lookup.error : undefined) : list.err}
         errorTitle="Couldn't load contacts"
-        onRetry={list.reload}
+        onRetry={pasted ? lookup.retry : list.reload}
         noun="contact"
         filtered={filtered}
         onClearFilters={() => setQuery({ q: null, segment: null, status: null, topic: null })}
@@ -230,7 +241,9 @@ export function ContactsTable({ segmentId, showStats = true, refreshKey = 0 }: {
           />
         }
         empty={
-          segmentId ? (
+          segmentId && dynamicSeg ? (
+            <Empty title="No contacts match this filter" description="This segment is built from rules, so it fills itself as contacts match. Loosen a rule, or switch Match to Any." action={onEditFilter ? <Button variant="primary" onClick={onEditFilter}>Edit filter</Button> : undefined} />
+          ) : segmentId ? (
             <Empty title="No contacts in this segment" description="Add contacts from the Contacts tab with the bulk bar, or import a CSV straight into this segment." action={<Button variant="primary" to={`/audience/import?segment=${encodeURIComponent(segmentId ?? "")}`}>Import CSV</Button>} />
           ) : (
             <Empty
@@ -247,7 +260,7 @@ export function ContactsTable({ segmentId, showStats = true, refreshKey = 0 }: {
         onSelectedChange={setSelected}
         bulkActions={() => [
           { label: "Add to segment", kbd: "⇧S", icon: <UsersThree size={13} />, onClick: () => setModal("add") },
-          { label: "Remove from segment", onClick: () => setModal("remove") },
+          ...(dynamicSeg ? [] : [{ label: "Remove from segment", onClick: () => setModal("remove") }]),
           { label: "Unsubscribe", icon: <UserMinus size={13} />, onClick: () => void runBulk("Unsubscribed", (r) => contactsApi.update(r.id, { unsubscribed: true })), disabled: bulkBusy },
           { label: "Export", icon: <DownloadSimple size={13} />, onClick: () => exportCsv(selectedRows()) },
           { label: "Delete", kbd: "⌫", danger: true, icon: <Trash size={13} />, onClick: () => setModal("delete") },
@@ -261,7 +274,7 @@ export function ContactsTable({ segmentId, showStats = true, refreshKey = 0 }: {
 
       <SegmentPickModal
         open={modal === "add" || modal === "remove"} mode={modal === "remove" ? "remove" : "add"} count={n} busy={bulkBusy}
-        segments={segs.data?.data ?? []} preset={modal === "remove" ? segmentId ?? seg : undefined}
+        segments={(segs.data?.data ?? []).filter((x) => !x.dynamic)} preset={modal === "remove" ? segmentId ?? seg : undefined}
         onClose={() => setModal(null)}
         onPick={(sid) => void runBulk(modal === "remove" ? "Removed from segment" : "Added to segment", (r) => (modal === "remove" ? contactsApi.removeFromSegment(r.id, sid) : contactsApi.addToSegment(r.id, sid)))}
       />

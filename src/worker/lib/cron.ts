@@ -1,6 +1,8 @@
 import type { Env } from "../env";
 import { abortBroadcast, pauseBroadcast, processBroadcasts, promoteScheduledBroadcasts, reapStuckRecipients } from "./broadcasts";
 import { processImports } from "./contacts";
+import { sendDailyDigest } from "./digest";
+import { pruneRequestLogs } from "./request-log";
 import { getPublicUrl } from "./public-url";
 import { healthLevel, type HealthLevel, type HealthWindow } from "./safety";
 import { sendDueEmails } from "./send";
@@ -32,7 +34,11 @@ export async function runCron(env: Env, scheduledTime: number = Date.now()): Pro
     ["processBroadcasts", async () => processBroadcasts(env, await getPublicUrl(env))],
     ["processImports", () => processImports(env)],
   ];
-  if (minute % 15 === 0) steps.push(["snapshotHealth", () => snapshotHealth(env, scheduledTime)]);
+  if (minute % 15 === 0) {
+    steps.push(["snapshotHealth", () => snapshotHealth(env, scheduledTime)]);
+    // Opt-in (settings.digest_enabled): once per UTC day; a failed send is retried on the next quarter hour.
+    steps.push(["dailyDigest", () => sendDailyDigest(env, scheduledTime)]);
+  }
   steps.push(["dailyMaintenance", () => dailyMaintenance(env, scheduledTime)]);
 
   const results: CronStepResult[] = [];
@@ -60,7 +66,8 @@ const SEVERE: HealthLevel[] = ["critical", "suspended"];
 /**
  * Step 6 (every 15 min): upsert today's `health_snapshots` for the account and each domain with usage,
  * from 7-day rolling windows. At critical or worse, pause running broadcasts in that scope.
- * TODO: blocking new launches at `suspended` is preflight's `health_suspended` check (B-engine).
+ * Blocking launches is preflight's `health_suspended` check (lib/preflight.ts): it runs again when a scheduled
+ * broadcast launches, so a suspended account cannot start one later. This step only pauses broadcasts already running.
  */
 async function snapshotHealth(env: Env, at: number): Promise<Record<string, HealthLevel>> {
   const today = ymd(at);
@@ -151,7 +158,7 @@ async function dailyMaintenance(env: Env, at: number): Promise<Record<string, un
     ["domainWarmup", () => advanceDomainWarmup(env, ymd(at - DAY_MS))],
     ["abortedPaused", () => abortStalePausedBroadcasts(env, at)],
     ["expiredIdempotencyKeys", () => expireIdempotencyKeys(env, at)],
-    // P2: prune api_logs older than 30 days (migration 0008), daily digest email to ADMIN_EMAIL.
+    ["requestLogs", () => pruneRequestLogs(env, at)],
   ];
   for (const [name, fn] of tasks) {
     try {

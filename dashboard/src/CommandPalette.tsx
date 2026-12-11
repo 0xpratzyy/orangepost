@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowElbowDownLeft, ClockCounterClockwise, Compass, Copy, EnvelopeSimple, GearSix, Globe, Key, Layout, LinkSimple, ListChecks, MagnifyingGlass,
   Megaphone, PaperPlaneTilt, Plus, Prohibit, SquaresFour, UploadSimple, UserCircle, UsersThree, WebhooksLogo,
+  ChartBar, Terminal,
   type Icon as PhIcon,
 } from "@phosphor-icons/react";
 import { api, type BroadcastListItem, type ContactListItem, type EmailList, type List } from "./api";
@@ -14,14 +15,16 @@ export interface NavDest { to: string; key: string; label: string; Icon: PhIcon;
 
 export const NAV: NavDest[] = [
   { to: "/", key: "", label: "Overview", Icon: SquaresFour, words: "home dashboard stats", kbd: "G O" },
-  { to: "/emails", key: "emails", label: "Emails", Icon: EnvelopeSimple, words: "send messages log", kbd: "G E" },
+  { to: "/emails", key: "emails", label: "Emails", Icon: EnvelopeSimple, words: "send messages inbound received inbox", kbd: "G E" },
   { to: "/broadcasts", key: "broadcasts", label: "Broadcasts", Icon: Megaphone, words: "campaigns marketing newsletter", kbd: "G B" },
   { to: "/templates", key: "templates", label: "Templates", Icon: Layout, words: "html layouts" },
-  { to: "/audience", key: "audience", label: "Contacts", Icon: UsersThree, words: "audience segments topics properties", kbd: "G C" },
+  { to: "/audience", key: "audience", label: "Audience", Icon: UsersThree, words: "audience segments topics properties", kbd: "G C" },
   { to: "/suppressions", key: "suppressions", label: "Suppressions", Icon: Prohibit, words: "bounces complaints blocklist" },
   { to: "/domains", key: "domains", label: "Domains", Icon: Globe, words: "dns warmup health", kbd: "G D" },
   { to: "/webhooks", key: "webhooks", label: "Webhooks", Icon: WebhooksLogo, words: "endpoints events", kbd: "G W" },
   { to: "/api-keys", key: "api-keys", label: "API keys", Icon: Key, words: "tokens developers", kbd: "G K" },
+  { to: "/logs", key: "logs", label: "Logs", Icon: Terminal, words: "requests api calls errors debug" },
+  { to: "/usage", key: "usage", label: "Usage", Icon: ChartBar, words: "volume quota month counts" },
   { to: "/settings", key: "settings", label: "Settings", Icon: GearSix, words: "postal address alerts preference page" },
   { to: "/setup", key: "setup", label: "Setup", Icon: ListChecks, words: "checks onboarding test email" },
 ];

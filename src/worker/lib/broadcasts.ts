@@ -5,11 +5,13 @@ import { emitWebhook } from "./events";
 import { buildFooter, composeMessage, hasUnsubscribeTag } from "./footer";
 import { renderMergeTags, type MergeVars, type PropertyValue } from "./merge";
 import { getPublicUrl } from "./public-url";
+import { loadSegmentMember } from "./segment-filter";
 import { DEFAULT_DAY_GAP_HOURS, localDate, plannedForDay, projectRamp, type DomainCaps, type RampConfig, type RampProjection, type ScheduleItem } from "./ramp";
 import { bounceSeen, evaluateAll, hardStopAcknowledged, pendingHardStop, rates, SEVERE_HEALTH, unacknowledged, type AckCounts, type PauseKind, type SafetyVerdict, type ThresholdPreset } from "./safety";
 import { sendPauseAlert } from "./alerts";
 import { blockingChecks, runPreflightFor } from "./preflight";
 import { createEmailDetailed, DeferError, oneLine, suppressedSet } from "./send";
+import { circuitBreakerDecision, countsTowardBreaker, decideRetry, OUTAGE_PAUSE_MS, OUTAGE_RUN, retryAsync, type CircuitDecision } from "./send-reliability";
 import { buildUnsubscribeUrl, type UnsubPayload } from "./unsubscribe";
 import { editorJsonOut } from "./editor-json";
 import { json, now, toArray } from "./util";
@@ -67,6 +69,10 @@ export interface BroadcastRow {
   sent_this_hour: number;
   sent_this_hour_key: string | null;
   next_batch_at: string | null;
+  /** Recipients that failed in a row since the last success (circuit breaker). Migration 0011. */
+  consecutive_failures?: number;
+  /** Provider outage / rate limit back-off: no sending before this instant. Migration 0011. */
+  retry_after?: string | null;
   /** Domain warmup cap reached: skip until this instant (next UTC ledger day). Migration 0008. */
   defer_until?: string | null;
   total_recipients: number;
@@ -104,6 +110,10 @@ interface RecipientRow {
   priority: number;
   properties: string | null;
   status: string;
+  /** Retryable send errors so far (migration 0011). */
+  attempts: number;
+  /** 1 once the circuit breaker put this recipient back to pending (migration 0015). */
+  breaker_requeued: number;
 }
 
 const DAY_MS = 86_400_000;
@@ -200,6 +210,20 @@ function windowOf(b: Pick<BroadcastRow, "window_start" | "window_end" | "window_
   if (s === null || e === null || e <= s) return { tz, start: 0, end: 1440 };
   return { tz, start: s, end: e };
 }
+
+/** True when the broadcast restricts sending to a daily window (otherwise it can send around the clock). */
+export function hasSendWindow(b: Pick<BroadcastRow, "window_start" | "window_end" | "window_tz">): boolean {
+  const w = windowOf(b);
+  return w.start > 0 || w.end < 1440;
+}
+
+/**
+ * `afterYmd` for nextSendTime when picking the next ramp day: with a send window the next day starts on a later local
+ * date (day N+1 never opens the same afternoon); with no window it starts exactly when the gap has elapsed, not at
+ * the next midnight (a 0 h gap keeps the later-date rule, or days would merge). Mirrors rampClock.next in lib/ramp.ts, which the projection uses.
+ */
+export const laterDateOnly = (b: Pick<BroadcastRow, "window_start" | "window_end" | "window_tz" | "day_gap_hours">, ymd: string): string | null =>
+  hasSendWindow(b) || dayGapMs(b) === 0 ? ymd : null; // a 0 h gap with no window would merge days: keep the later-date rule
 
 export function inWindow(b: Pick<BroadcastRow, "window_start" | "window_end" | "window_tz">, at: Date): boolean {
   const w = windowOf(b);
@@ -448,17 +472,18 @@ export async function eligibility(env: Env, segmentId: string | null, topicId: s
   const zero = { segment_total: 0, unsubscribed: 0, suppressed: 0, topic_excluded: 0, eligible: 0 };
   if (!segmentId) return zero;
   const rule = await topicRule(env, topicId);
+  const member = await loadSegmentMember(env.DB, segmentId); // static lookup or the segment's filter
   const row = await env.DB.prepare(
     `SELECT COUNT(*) AS total,
             COALESCE(SUM(CASE WHEN c.unsubscribed = 1 THEN 1 ELSE 0 END), 0) AS unsubscribed,
             COALESCE(SUM(CASE WHEN c.unsubscribed = 0 AND s.email IS NOT NULL THEN 1 ELSE 0 END), 0) AS suppressed,
             COALESCE(SUM(CASE WHEN c.unsubscribed = 0 AND s.email IS NULL AND ${rule ? rule.excluded : "0"} THEN 1 ELSE 0 END), 0) AS topic_excluded
        FROM contacts c
-       JOIN contact_segments cs ON cs.contact_id = c.id AND cs.segment_id = ?
        LEFT JOIN suppressions s ON s.email = c.email
-       ${rule ? rule.join : ""}`,
+       ${rule ? rule.join : ""}
+      WHERE ${member.sql}`,
   )
-    .bind(segmentId, ...(rule?.args ?? []))
+    .bind(...(rule?.args ?? []), ...member.args)
     .first<{ total: number; unsubscribed: number; suppressed: number; topic_excluded: number }>();
   if (!row) return zero;
   return {
@@ -477,16 +502,16 @@ export async function eligibleContacts(
   topicId: string | null,
 ): Promise<{ id: string; email: string; first_name: string | null; last_name: string | null; priority: number; properties: string | null }[]> {
   const rule = await topicRule(env, topicId);
+  const member = await loadSegmentMember(env.DB, segmentId);
   const { results } = await env.DB.prepare(
     `SELECT c.id, c.email, c.first_name, c.last_name, c.priority, c.properties
        FROM contacts c
-       JOIN contact_segments cs ON cs.contact_id = c.id AND cs.segment_id = ?
        LEFT JOIN suppressions s ON s.email = c.email
        ${rule ? rule.join : ""}
-      WHERE c.unsubscribed = 0 AND s.email IS NULL ${rule ? `AND NOT (${rule.excluded})` : ""}
+      WHERE ${member.sql} AND c.unsubscribed = 0 AND s.email IS NULL ${rule ? `AND NOT (${rule.excluded})` : ""}
       ORDER BY c.priority ASC, c.created_at DESC`,
   )
-    .bind(segmentId, ...(rule?.args ?? []))
+    .bind(...(rule?.args ?? []), ...member.args)
     .all<{ id: string; email: string; first_name: string | null; last_name: string | null; priority: number; properties: string | null }>();
   return results;
 }
@@ -629,17 +654,53 @@ async function scheduledWithOverride(env: Env, id: string): Promise<boolean> {
 }
 
 /**
- * Cron step 3: recipients stuck in `sending` for 10+ minutes go back to `pending`. Safe because the
- * idempotency key `bc:{id}:{email}` turns a resend into a no-op that returns the first email id.
+ * Cron step 3: recipients stuck in `sending` for 10+ minutes. First reconcile the ones whose email already went out
+ * (the matching `emails` row, idempotency key `bc:{id}:{email}`, has a message_id or sent_at, or was attempted with
+ * no recorded provider error, e.g. the process died or the database failed after the provider accepted it): mark those
+ * sent, with the same counters as the normal path. Only the rest go back to `pending` and release the day-cap slot they
+ * held; the idempotency key turns a resend of a delivered message into a no-op. Every transition is conditional on the
+ * recipient still being `sending`, and its counters only move when that row changed.
  */
 export async function reapStuckRecipients(env: Env): Promise<number> {
   const cutoff = new Date(Date.now() - REAP_AFTER_MS).toISOString();
-  const res = await env.DB.prepare(
-    "UPDATE broadcast_recipients SET status = 'pending', claimed_at = NULL WHERE status = 'sending' AND (claimed_at IS NULL OR claimed_at < ?)",
+  const { results: gone } = await env.DB.prepare(
+    `SELECT r.id, r.broadcast_id, e.id AS email_id, e.sent_at
+       FROM broadcast_recipients r
+       JOIN emails e ON e.idempotency_key = 'bc:' || r.broadcast_id || ':' || r.email
+      WHERE r.status = 'sending' AND (r.claimed_at IS NULL OR r.claimed_at < ?)
+        AND (e.message_id IS NOT NULL OR e.sent_at IS NOT NULL OR (e.attempted_at IS NOT NULL AND e.error IS NULL)
+             OR e.status IN ('sent', 'delivered', 'delivery_delayed', 'bounced', 'complained'))
+      LIMIT 200`,
   )
     .bind(cutoff)
-    .run();
-  return res.meta.changes ?? 0;
+    .all<{ id: string; broadcast_id: string; email_id: string; sent_at: string | null }>();
+  let n = 0;
+  for (const r of gone) {
+    const ts = r.sent_at ?? now();
+    const [res] = await env.DB.batch([
+      env.DB.prepare(
+        `UPDATE broadcast_recipients SET status = 'sent', email_id = ?, sent_at = ?, claimed_at = NULL, error = NULL,
+           ramp_day = COALESCE(ramp_day, (SELECT ramp_day FROM broadcasts WHERE id = ?)) WHERE id = ? AND status = 'sending'`,
+      ).bind(r.email_id, ts, r.broadcast_id, r.id),
+      env.DB.prepare(
+        "UPDATE broadcasts SET sent_count = sent_count + 1, sent_today = sent_today + 1, sent_this_hour = sent_this_hour + 1, updated_at = ? WHERE id = ? AND changes() > 0",
+      ).bind(now(), r.broadcast_id),
+    ]);
+    if (res?.meta.changes) n++;
+  }
+  const { results: stuck } = await env.DB.prepare(
+    "SELECT id, broadcast_id FROM broadcast_recipients WHERE status = 'sending' AND (claimed_at IS NULL OR claimed_at < ?) LIMIT 200",
+  )
+    .bind(cutoff)
+    .all<{ id: string; broadcast_id: string }>();
+  for (const r of stuck) {
+    const [res] = await env.DB.batch([
+      env.DB.prepare("UPDATE broadcast_recipients SET status = 'pending', claimed_at = NULL WHERE id = ? AND status = 'sending'").bind(r.id),
+      env.DB.prepare("UPDATE broadcasts SET ramp_day_sent = MAX(0, ramp_day_sent - 1) WHERE id = ? AND changes() > 0").bind(r.broadcast_id),
+    ]);
+    if (res?.meta.changes) n++;
+  }
+  return n;
 }
 
 // ============================================================================ safety gate
@@ -730,12 +791,14 @@ export async function pauseBroadcast(
   actor: Actor = "system",
   /** Send the admin alert. Default: every kind except manual. System-initiated manual pauses (send errors) pass true. */
   alert: boolean = kind !== "manual",
+  /** Extra condition for the one conditional UPDATE (e.g. a compare-and-swap on counters): only the caller whose UPDATE changed a row pauses. */
+  guard?: { sql: string; args: unknown[] },
 ): Promise<boolean> {
   const ts = now();
   const res = await env.DB.prepare(
-    "UPDATE broadcasts SET status = 'paused', pause_kind = ?, pause_reason = ?, pause_meta = ?, paused_at = ?, next_batch_at = NULL, updated_at = ? WHERE id = ? AND status = 'running'",
+    `UPDATE broadcasts SET status = 'paused', pause_kind = ?, pause_reason = ?, pause_meta = ?, paused_at = ?, next_batch_at = NULL, updated_at = ? WHERE id = ? AND status = 'running'${guard ? ` AND ${guard.sql}` : ""}`,
   )
-    .bind(kind, reason, meta ? JSON.stringify(meta) : null, ts, ts, id)
+    .bind(kind, reason, meta ? JSON.stringify(meta) : null, ts, ts, id, ...(guard?.args ?? []))
     .run();
   if (!res.meta.changes) return false;
   const b = await getBroadcast(env, id);
@@ -1261,12 +1324,55 @@ async function setNextBatch(env: Env, id: string, at: Date | null) {
   await env.DB.prepare("UPDATE broadcasts SET next_batch_at = ? WHERE id = ?").bind(at ? at.toISOString() : null, id).run();
 }
 
-/** Errors that will fail every recipient the same way: stop instead of burning the list. */
-function isSystemicSendError(e: unknown): { pause: boolean; message: string } | null {
-  if (!(e instanceof ApiError)) return { pause: false, message: e instanceof Error ? e.message : String(e) };
-  if (e.statusCode === 403 || e.statusCode === 409) return { pause: true, message: `${e.name}: ${e.message}` };
-  if (e.statusCode === 429 || e.statusCode >= 500) return { pause: false, message: `${e.name}: ${e.message}` };
-  return null; // 4xx validation: recipient-specific
+type SendErrorKind =
+  | { kind: "pause"; message: string } // fails every recipient the same way: stop and alert
+  | { kind: "retry"; message: string; rateLimit: boolean } // 429 / 5xx / no error code: try this recipient again later
+  | { kind: "fail"; message: string }; // recipient-specific (validation, rejected address, ...)
+
+/** Sort a send error: pause the broadcast, retry the recipient with backoff, or fail the recipient. */
+function classifySendError(e: unknown): SendErrorKind {
+  if (!(e instanceof ApiError)) return { kind: "retry", rateLimit: false, message: e instanceof Error ? e.message : String(e) };
+  const message = `${e.name}: ${e.message}`;
+  if (e.statusCode === 403 || e.statusCode === 409) return { kind: "pause", message };
+  if (e.statusCode === 429) return { kind: "retry", rateLimit: true, message };
+  if (e.statusCode >= 500) return { kind: "retry", rateLimit: false, message };
+  return { kind: "fail", message };
+}
+
+/**
+ * Circuit breaker tripped (see send-reliability.ts): pause with the usual admin alert, then put the recipients that
+ * failed in the run back to pending (flagged `breaker_requeued`: they sort after fresh ones and cannot trip it a second
+ * time), so an error that hits everyone cannot burn the whole list. The pause is one conditional UPDATE (running, and
+ * the counters still as this tick read them), so of two overlapping ticks only one pauses, requeues and alerts.
+ */
+async function tripCircuitBreaker(
+  env: Env,
+  b: BroadcastRow,
+  d: Extract<CircuitDecision, { trip: true }>,
+  lastError: string,
+  seen: { consecutive: number; failed: number },
+): Promise<void> {
+  const paused = await pauseBroadcast(
+    env,
+    b.id,
+    "manual",
+    `Sending failed: ${d.summary}. Last error: ${lastError.slice(0, 300)}. Paused with those recipients back in the queue. Fix the cause (check Cloudflare Email Service), then resume.`,
+    { metric: "send_failures", value: d.requeue, sample: d.requeue },
+    "system",
+    true,
+    { sql: "consecutive_failures = ? AND failed_count = ?", args: [seen.consecutive, seen.failed] },
+  );
+  if (!paused) return;
+  const res = await env.DB.prepare(
+    `UPDATE broadcast_recipients SET status = 'pending', error = NULL, failed_at = NULL, next_attempt_at = NULL, claimed_at = NULL, breaker_requeued = 1
+      WHERE id IN (SELECT id FROM broadcast_recipients WHERE broadcast_id = ? AND status = 'failed' AND failed_at IS NOT NULL AND breaker_requeued = 0
+                    ORDER BY failed_at DESC, rowid DESC LIMIT ?)`,
+  )
+    .bind(b.id, d.requeue)
+    .run();
+  await env.DB.prepare("UPDATE broadcasts SET failed_count = MAX(0, failed_count - ?), consecutive_failures = 0, updated_at = ? WHERE id = ?")
+    .bind(res.meta.changes ?? 0, now(), b.id)
+    .run();
 }
 
 /**
@@ -1329,13 +1435,14 @@ async function processOne(env: Env, raw: BroadcastRow, publicUrl: string | null,
     return 0;
   }
 
-  // 3. Day advance: day N+1 starts at the first window open on a later local date than day N finished.
+  // 3. Day advance: day N+1 starts at the first window open on a later local date than day N finished (with no
+  // send window: exactly when the minimum gap has elapsed).
   if (b.ramp_day_done_at) {
     const doneAt = Date.parse(b.ramp_day_done_at);
     const doneYmd = localDate(new Date(doneAt), tz);
     // A later local date AND a minimum settle time: a day that ends at 23:50 must not hand over to the next at 00:00.
     const earliest = new Date(Math.max(at.getTime(), doneAt + dayGapMs(b)));
-    const nextDay = nextSendTime(b, earliest, doneYmd);
+    const nextDay = nextSendTime(b, earliest, laterDateOnly(b, doneYmd));
     if (nextDay > at) {
       await setNextBatch(env, b.id, nextDay);
       return 0;
@@ -1371,11 +1478,14 @@ async function processOne(env: Env, raw: BroadcastRow, publicUrl: string | null,
   // 3c. Domain warmup cap reached earlier today: wait for the next ledger (UTC) day instead of retrying every tick.
   if (b.defer_until && Date.parse(b.defer_until) > at.getTime()) return 0;
 
+  // 3d. Provider outage or rate limit seen on the last tick: wait out the back-off.
+  if (b.retry_after && Date.parse(b.retry_after) > at.getTime()) return 0;
+
   // 4. Batch done for today?
   const dayCap = dayCapOf(b);
   if (b.ramp_day_sent >= dayCap) {
     await completeDay(env, b);
-    await setNextBatch(env, b.id, nextSendTime(b, new Date(at.getTime() + dayGapMs(b)), todayLocal));
+    await setNextBatch(env, b.id, nextSendTime(b, new Date(at.getTime() + dayGapMs(b)), laterDateOnly(b, todayLocal)));
     return 0;
   }
 
@@ -1405,14 +1515,22 @@ async function processOne(env: Env, raw: BroadcastRow, publicUrl: string | null,
   const perTick = Math.max(1, Math.min(MAX_PER_TICK, Math.floor(60 / spacing) || 1, remaining));
 
   const { results: batch } = await env.DB.prepare(
-    `SELECT id, broadcast_id, contact_id, email, first_name, last_name, priority, properties, status
-       FROM broadcast_recipients WHERE broadcast_id = ? AND status = 'pending'
-      ORDER BY priority ASC, created_at ASC, id ASC LIMIT ?`,
+    `SELECT id, broadcast_id, contact_id, email, first_name, last_name, priority, properties, status, attempts, breaker_requeued
+       FROM broadcast_recipients WHERE broadcast_id = ? AND status = 'pending' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)
+      ORDER BY priority ASC, breaker_requeued ASC, (attempts > 0) ASC, created_at ASC, id ASC LIMIT ?`,
   )
-    .bind(b.id, perTick)
+    .bind(b.id, now(), perTick)
     .all<RecipientRow>();
 
   if (!batch.length) {
+    // Everyone left is waiting out a retry back-off: not done, come back when the first one is due.
+    const waiting = await env.DB.prepare("SELECT COUNT(*) AS n, MIN(next_attempt_at) AS t FROM broadcast_recipients WHERE broadcast_id = ? AND status = 'pending'")
+      .bind(b.id)
+      .first<{ n: number; t: string | null }>();
+    if (waiting?.n) {
+      if (waiting.t) await setNextBatch(env, b.id, new Date(waiting.t));
+      return 0;
+    }
     const inflight = await env.DB.prepare("SELECT COUNT(*) AS n FROM broadcast_recipients WHERE broadcast_id = ? AND status = 'sending'").bind(b.id).first<{ n: number }>();
     if (!inflight?.n) {
       if (b.ramp_day_sent > 0) await completeDay(env, b);
@@ -1425,6 +1543,8 @@ async function processOne(env: Env, raw: BroadcastRow, publicUrl: string | null,
   const replyTo = replyToList(b.reply_to);
   let sent = 0;
   let stop = false;
+  let retryRun = 0;
+  let lastError = "";
 
   for (const rec of batch) {
     if (stop) break;
@@ -1484,6 +1604,36 @@ async function processOne(env: Env, raw: BroadcastRow, publicUrl: string | null,
     const unreserve = () =>
       env.DB.prepare("UPDATE broadcasts SET ramp_day_sent = MAX(0, ramp_day_sent - 1) WHERE id = ? AND ramp_day = ?").bind(b.id, b.ramp_day);
 
+    // Set once the provider took the message: from then on a bookkeeping error must never requeue the recipient.
+    let accepted = false;
+    // Failed for good: stores the error, counts it, and lets the circuit breaker pause the broadcast when it hits everyone.
+    // A recipient the breaker already requeued once fails quietly: it neither extends the failure run nor the early rate.
+    const failRecipient = async (msg: string) => {
+      lastError = msg;
+      const ts = now();
+      const counts = countsTowardBreaker(rec.breaker_requeued);
+      await env.DB.batch([
+        env.DB.prepare("UPDATE broadcast_recipients SET status = 'failed', error = ?, failed_at = ?, claimed_at = NULL WHERE id = ?").bind(msg.slice(0, 500), ts, rec.id),
+        env.DB.prepare(
+          `UPDATE broadcasts SET failed_count = failed_count + 1, consecutive_failures = consecutive_failures + ?, updated_at = ? WHERE id = ?`,
+        ).bind(counts ? 1 : 0, ts, b.id),
+        unreserve(),
+      ]);
+      if (!counts) return;
+      const c = await env.DB.prepare(
+        `SELECT consecutive_failures AS cf, sent_count AS s, failed_count AS f,
+                (SELECT COUNT(*) FROM broadcast_recipients WHERE broadcast_id = ?1 AND status = 'failed' AND breaker_requeued = 1) AS rq
+           FROM broadcasts WHERE id = ?1`,
+      )
+        .bind(b.id)
+        .first<{ cf: number; s: number; f: number; rq: number }>();
+      const d = c ? circuitBreakerDecision({ consecutiveFailures: c.cf, sent: c.s, failed: Math.max(0, c.f - c.rq) }) : ({ trip: false } as const);
+      if (c && d.trip) {
+        await tripCircuitBreaker(env, b, d, msg, { consecutive: c.cf, failed: c.f });
+        stop = true;
+      }
+    };
+
     try {
       const content = await renderBroadcastEmail(
         env,
@@ -1505,27 +1655,43 @@ async function processOne(env: Env, raw: BroadcastRow, publicUrl: string | null,
         },
         { apiKeyId: null, baseUrl: shared.publicUrl, idempotencyKey: `bc:${b.id}:${rec.email}`, broadcastId: b.id },
       );
+      accepted = true;
       const ts = now();
       if (res.outcome === "suppressed") {
-        await env.DB.batch([
-          env.DB.prepare("UPDATE broadcast_recipients SET status = 'skipped', error = 'suppressed', email_id = ?, claimed_at = NULL WHERE id = ?").bind(res.id, rec.id),
-          env.DB.prepare("UPDATE broadcasts SET skipped_count = skipped_count + 1, updated_at = ? WHERE id = ?").bind(ts, b.id),
-          unreserve(),
-        ]);
+        await retryAsync(() =>
+          // Idempotent: the counters and the slot release follow only if the recipient really left `sending` (changes()
+          // is the previous statement's), so a batch that committed but reported an error cannot count twice.
+          env.DB.batch([
+            env.DB.prepare("UPDATE broadcast_recipients SET status = 'skipped', error = 'suppressed', email_id = ?, claimed_at = NULL WHERE id = ? AND status = 'sending'").bind(res.id, rec.id),
+            env.DB.prepare("UPDATE broadcasts SET skipped_count = skipped_count + 1, updated_at = ? WHERE id = ? AND changes() > 0").bind(ts, b.id),
+            env.DB.prepare("UPDATE broadcasts SET ramp_day_sent = MAX(0, ramp_day_sent - 1) WHERE id = ? AND ramp_day = ? AND changes() > 0").bind(b.id, b.ramp_day),
+          ]),
+        );
         continue;
       }
       // Recipient + counters in one transaction, so a reaped resend never double-counts (ramp_day_sent was reserved above).
-      await env.DB.batch([
-        env.DB.prepare("UPDATE broadcast_recipients SET status = 'sent', email_id = ?, sent_at = ?, ramp_day = ?, claimed_at = NULL, error = NULL WHERE id = ?").bind(
-          res.id, ts, b.ramp_day, rec.id,
-        ),
-        env.DB.prepare(
-          `UPDATE broadcasts SET sent_count = sent_count + 1, sent_today = sent_today + 1, sent_this_hour = sent_this_hour + 1,
-             last_sent_at = ?, updated_at = ? WHERE id = ?`,
-        ).bind(ts, ts, b.id),
-      ]);
+      // A success ends any failure run (circuit breaker). Retried: the message is out, so this must land.
+      await retryAsync(() =>
+        env.DB.batch([
+          env.DB.prepare("UPDATE broadcast_recipients SET status = 'sent', email_id = ?, sent_at = ?, ramp_day = ?, claimed_at = NULL, error = NULL, next_attempt_at = NULL WHERE id = ? AND status = 'sending'").bind(
+            res.id, ts, b.ramp_day, rec.id,
+          ),
+          // Counters only when the line above changed a row (a committed-then-retried batch must not double count).
+          env.DB.prepare(
+            `UPDATE broadcasts SET sent_count = sent_count + 1, sent_today = sent_today + 1, sent_this_hour = sent_this_hour + 1,
+               consecutive_failures = 0, last_sent_at = ?, updated_at = ? WHERE id = ? AND changes() > 0`,
+          ).bind(ts, ts, b.id),
+        ]),
+      );
+      retryRun = 0;
       sent++;
     } catch (e) {
+      if (accepted) {
+        // The provider has the message but the recipient row could not be updated. Leave it `sending`: the reaper sees
+        // the stored email (message_id/sent_at) and marks it sent instead of sending again.
+        console.error("broadcast recipient bookkeeping failed after send; the reaper will reconcile", b.id, rec.id, e);
+        continue;
+      }
       if (e instanceof DeferError) {
         // The domain ledger counts per UTC day: wait for the next one (logged once, not every minute).
         const nextUtcDay = new Date(Date.UTC(at.getUTCFullYear(), at.getUTCMonth(), at.getUTCDate() + 1));
@@ -1540,24 +1706,46 @@ async function processOne(env: Env, raw: BroadcastRow, publicUrl: string | null,
         stop = true;
         break;
       }
-      const systemic = isSystemicSendError(e);
-      if (systemic) {
+      const err = classifySendError(e);
+      if (err.kind === "pause") {
         await env.DB.batch([
           env.DB.prepare("UPDATE broadcast_recipients SET status = 'pending', claimed_at = NULL WHERE id = ?").bind(rec.id),
           unreserve(),
         ]);
         // An automatic stop the owner must hear about (account suspended, sender not verified, domain not ready).
-        if (systemic.pause) await pauseBroadcast(env, b.id, "manual", `Sending failed: ${systemic.message}`, { metric: "send_error" }, "system", true);
-        else console.error("broadcast send error (will retry next tick)", b.id, systemic.message);
+        await pauseBroadcast(env, b.id, "manual", `Sending failed: ${err.message}`, { metric: "send_error" }, "system", true);
         stop = true;
         break;
       }
-      const msg = e instanceof Error ? e.message : String(e);
-      await env.DB.batch([
-        env.DB.prepare("UPDATE broadcast_recipients SET status = 'failed', error = ?, claimed_at = NULL WHERE id = ?").bind(msg.slice(0, 500), rec.id),
-        env.DB.prepare("UPDATE broadcasts SET failed_count = failed_count + 1, updated_at = ? WHERE id = ?").bind(now(), b.id),
-        unreserve(),
-      ]);
+      if (err.kind === "retry") {
+        // 429 / 5xx / no error code: this recipient waits (1, 2, 4, 8, 16 min), the others carry on. After the max
+        // attempts it fails with the last error. A rate limit is account-wide, and a run of retryable errors means
+        // the provider is down: stop the tick and back the whole broadcast off.
+        const d = decideRetry(rec.attempts, Date.now());
+        if (d.action === "fail") {
+          await failRecipient(`${err.message} (gave up after ${d.attempts} attempts)`);
+          if (stop) break;
+          continue;
+        }
+        await env.DB.batch([
+          env.DB.prepare("UPDATE broadcast_recipients SET status = 'pending', claimed_at = NULL, attempts = ?, next_attempt_at = ?, error = ? WHERE id = ?").bind(
+            d.attempts, d.nextAttemptAt, err.message.slice(0, 500), rec.id,
+          ),
+          unreserve(),
+        ]);
+        console.error("broadcast send error (will retry)", b.id, rec.id, `attempt ${d.attempts}`, err.message);
+        retryRun++;
+        if (err.rateLimit || retryRun >= OUTAGE_RUN) {
+          const until = err.rateLimit ? d.nextAttemptAt : new Date(Date.now() + OUTAGE_PAUSE_MS).toISOString();
+          await env.DB.prepare("UPDATE broadcasts SET retry_after = ? WHERE id = ?").bind(until, b.id).run();
+          await setNextBatch(env, b.id, new Date(until));
+          stop = true;
+          break;
+        }
+        continue;
+      }
+      await failRecipient(err.message.slice(0, 500));
+      if (stop) break;
     }
   }
 
@@ -1576,7 +1764,7 @@ async function processOne(env: Env, raw: BroadcastRow, publicUrl: string | null,
   }
   if (fresh.ramp_day_sent >= dayCapOf(fresh)) {
     await completeDay(env, fresh);
-    await setNextBatch(env, b.id, nextSendTime(fresh, new Date(Date.now() + dayGapMs(fresh)), todayLocal));
+    await setNextBatch(env, b.id, nextSendTime(fresh, new Date(Date.now() + dayGapMs(fresh)), laterDateOnly(fresh, todayLocal)));
   } else if (!stop) {
     const next = new Date(Math.max(Date.now() + 1000, Date.parse(fresh.last_sent_at ?? now()) + Math.max(60, spacing) * 1000));
     await setNextBatch(env, b.id, nextSendTime(fresh, next));

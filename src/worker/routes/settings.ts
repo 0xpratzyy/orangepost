@@ -28,10 +28,12 @@ export const SETTINGS_KEYS = [
   "default_pacing_seconds",
   "default_warmup_schedule",
   "default_day_gap_hours",
+  "default_delivery_mode",
   "default_pause_on_bounce",
   "default_pause_on_complaint",
   "require_postal_address",
   "onboarded_at",
+  "digest_enabled",
 ] as const;
 export type SettingsKey = (typeof SETTINGS_KEYS)[number];
 export type SettingsMap = Partial<Record<SettingsKey, string>>;
@@ -104,7 +106,13 @@ function storedSchedule(v: string | undefined): ScheduleItem[] | null {
   }
 }
 
+/** How a new broadcast is delivered when its creator says nothing: a warmup ramp, or everything at once. */
+export type DeliveryMode = "gradual" | "all_at_once";
+const DELIVERY_MODES = ["gradual", "all_at_once"] as const;
+
 export interface BroadcastDefaults {
+  /** Delivery for a broadcast created without a `warmup` field (built-in: gradual). */
+  delivery_mode: DeliveryMode;
   /** Safety columns for a new broadcast (preset rates + pause rules). */
   safety: ResolvedSafety;
   /** Daily volumes for a gradual send that names no schedule. */
@@ -117,6 +125,7 @@ export function broadcastDefaults(s: SettingsMap): BroadcastDefaults {
   const preset = PRESETS.find((p) => p === s.default_safety_preset) ?? BUILTIN_SAFETY.threshold_preset;
   const gap = s.default_day_gap_hours != null ? Number(s.default_day_gap_hours) : NaN;
   return {
+    delivery_mode: DELIVERY_MODES.find((m) => m === s.default_delivery_mode) ?? "gradual",
     safety: {
       ...resolveSafety({ preset }),
       pause_on_bounce: flag(s.default_pause_on_bounce, !!BUILTIN_SAFETY.pause_on_bounce) ? 1 : 0,
@@ -145,6 +154,7 @@ const patchSchema = z
     postal_address: clearable(z.string().max(500)),
     require_postal_address: z.union([z.boolean(), z.null()]).optional(),
     onboarded: z.union([z.boolean(), z.null()]).optional(),
+    digest_enabled: z.union([z.boolean(), z.null()]).optional(),
     admin_email: clearable(z.string().trim().email("admin_email must be an email address").max(320)),
     sender_name: clearable(z.string().trim().max(100)),
     preference_page: z
@@ -168,6 +178,7 @@ const patchSchema = z
           ])
           .optional(),
         pacing_seconds: z.union([z.number().int().min(1).max(3600), z.null()]).optional(),
+        delivery_mode: clearable(z.enum(DELIVERY_MODES)),
         warmup_schedule: z.union([z.string().max(4000), z.array(z.union([z.number(), z.string()])).max(365), z.null()]).optional(),
         day_gap_hours: z.union([z.number().int().min(0).max(MAX_DAY_GAP_HOURS), z.null()]).optional(),
         pause_on_bounce: z.union([z.boolean(), z.null()]).optional(),
@@ -190,11 +201,15 @@ export interface SettingsView {
   /** Where alerts actually go: the Settings value, else the ADMIN_EMAIL var. */
   admin_email_effective: string | null;
   admin_email_source: "settings" | "env" | null;
+  /** Daily digest email to the admin address. Default off. */
+  digest_enabled: boolean;
   sender_name: string | null;
   sender_name_effective: string;
   preference_page: { title: string | null; description: string | null; logo_url: string | null };
   defaults: {
     safety_preset: (typeof PRESETS)[number];
+    /** gradual: new broadcasts without a `warmup` field ramp with warmup_schedule; all_at_once: no ramp. */
+    delivery_mode: DeliveryMode;
     window: { start: string; end: string; tz: string } | null;
     pacing_seconds: number | null;
     /** Daily volumes a new gradual broadcast starts from (built-in: 50, 100, 150, rest). */
@@ -225,11 +240,13 @@ export async function settingsView(env: Env): Promise<SettingsView> {
     admin_email: s.admin_email ?? null,
     admin_email_effective: s.admin_email ?? envAdmin,
     admin_email_source: s.admin_email ? "settings" : envAdmin ? "env" : null,
+    digest_enabled: flag(s.digest_enabled, false),
     sender_name: s.sender_name ?? null,
     sender_name_effective: await resolveSenderName(env, s),
     preference_page: { title: s.pref_title ?? null, description: s.pref_description ?? null, logo_url: s.pref_logo_url ?? null },
     defaults: {
       safety_preset: preset,
+      delivery_mode: bd.delivery_mode,
       window: s.default_window_start && s.default_window_end ? { start: s.default_window_start, end: s.default_window_end, tz: s.default_window_tz || "UTC" } : null,
       pacing_seconds: pacing !== null && Number.isFinite(pacing) ? pacing : null,
       warmup_schedule: bd.warmup_schedule,
@@ -263,6 +280,8 @@ settingsRoute.on(["PATCH", "PUT"], "/", async (c) => {
   put("require_postal_address", b.require_postal_address === true ? true : b.require_postal_address === undefined ? undefined : null);
   if (b.onboarded !== undefined) put("onboarded_at", b.onboarded === true ? new Date().toISOString() : null);
   put("admin_email", b.admin_email);
+  // false is the default, so it is stored as "no row".
+  put("digest_enabled", b.digest_enabled === true ? true : b.digest_enabled === undefined ? undefined : null);
   put("sender_name", b.sender_name);
   if (b.preference_page) {
     put("pref_title", b.preference_page.title);
@@ -291,6 +310,7 @@ settingsRoute.on(["PATCH", "PUT"], "/", async (c) => {
         put("default_warmup_schedule", items.join(", "));
       }
     }
+    put("default_delivery_mode", b.defaults.delivery_mode);
     put("default_day_gap_hours", b.defaults.day_gap_hours);
     put("default_pause_on_bounce", b.defaults.pause_on_bounce);
     put("default_pause_on_complaint", b.defaults.pause_on_complaint);
@@ -342,7 +362,7 @@ settingsRoute.post("/test-alert", async (c) => {
   const result = await createEmail(
     c.env,
     { from, to, subject: "Outbox test alert", html, text: `Test alert\n\nPause and hard-stop alerts from your Outbox broadcasts will arrive at this address.${link ? `\n\n${link}` : ""}`, tags: [{ name: "outbox_alert", value: "test" }] },
-    { apiKeyId: c.get("auth")?.apiKeyId ?? null, baseUrl: view.public_url },
+    { apiKeyId: c.get("auth")?.apiKeyId ?? null, baseUrl: view.public_url, system: true },
   );
   return c.json({ ...result, to });
 });

@@ -74,6 +74,19 @@ const domainOf = (from: string) => addrOf(from).split("@")[1]?.toLowerCase() ?? 
  * page
  * ===================================================================================== */
 
+type LoadFail = { domains?: { reload: () => void }; segments?: { reload: () => void }; settings?: { reload: () => void } };
+
+/** One-line inline load error with a Retry action (used inside pickers). */
+function InlineLoadError({ what, onRetry }: { what: string; onRetry: () => void }) {
+  return (
+    <div className="flex items-center gap-2 text-[13px] text-fg-2 min-h-[32px]" role="alert">
+      <Warning size={14} weight="bold" className="flex-none" style={{ color: "var(--danger)" }} />
+      <span className="min-w-0">Couldn't load {what}.</span>
+      <Button size="sm" variant="ghost" onClick={onRetry}>Retry</Button>
+    </div>
+  );
+}
+
 export default function BroadcastComposer({ id }: { id: string }) {
   const bq = useApi<Broadcast>(broadcastsApi.getPath(id));
   const domains = useApi<List<Domain>>(domainsApi.listPath());
@@ -84,14 +97,22 @@ export default function BroadcastComposer({ id }: { id: string }) {
   const state = b?.outbox?.state;
 
   useEffect(() => {
-    if (state && state !== "draft" && state !== "scheduled") replaceRoute(`/broadcasts/${id}`);
+    if (state && state !== "draft" && state !== "scheduled") replaceRoute(`/broadcasts/${id}?locked=1`); // the detail page explains why
   }, [state, id]);
 
   let body: ReactNode;
   if (bq.notFound) body = <div className="flex-1 overflow-y-auto"><NotFound noun="Broadcast" id={id} back={{ to: "/broadcasts", label: "Broadcasts" }} /></div>;
   else if (bq.err && !b) body = <div className="flex-1 overflow-y-auto pad pt-6"><ErrorState title="Couldn't load this broadcast" error={bq.err} onRetry={bq.reload} /></div>;
   else if (!b || (!domains.data && !domains.err) || (!segments.data && !segments.err) || (!settings.data && !settings.err) || (state !== "draft" && state !== "scheduled")) body = <ComposerSkeleton />;
-  else body = <Composer b={b} reload={bq.reload} domains={domains.data?.data ?? []} segments={segments.data?.data ?? []} settings={settings.data ?? null} />;
+  else {
+    // A failed request must not look like an empty list: tell the pickers so they can show an error with Retry.
+    const loadFail: LoadFail = {
+      domains: domains.data ? undefined : domains.err ? { reload: domains.reload } : undefined,
+      segments: segments.data ? undefined : segments.err ? { reload: segments.reload } : undefined,
+      settings: settings.data ? undefined : settings.err ? { reload: settings.reload } : undefined,
+    };
+    body = <Composer b={b} reload={bq.reload} domains={domains.data?.data ?? []} segments={segments.data?.data ?? []} settings={settings.data ?? null} loadFail={loadFail} />;
+  }
 
   return <Takeover>{body}</Takeover>;
 }
@@ -138,7 +159,7 @@ function ComposerSkeleton() {
 
 type SaveState = { status: "idle" | "saving" | "saved" | "error"; at?: number; error?: string };
 
-function Composer({ b, reload, domains, segments, settings }: { b: Broadcast; reload: () => void; domains: Domain[]; segments: Segment[]; settings: Settings | null }) {
+function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Broadcast; reload: () => void; domains: Domain[]; segments: Segment[]; settings: Settings | null; loadFail: LoadFail }) {
   const id = b.id;
   const readOnly = b.outbox.created_via === "api";
   const scheduled = b.outbox.state === "scheduled";
@@ -163,7 +184,7 @@ function Composer({ b, reload, domains, segments, settings }: { b: Broadcast; re
   const isNew = (d: Domain | null) => !d || d.outbox?.warmup_day != null || (d.emails ?? 0) < 1000;
 
   const [form, setFormState] = useState<DeliveryForm>(() => {
-    const f = formFromBroadcast(b.outbox, b.scheduled_at, eligibleGuess, b.outbox.ramp.mode === "none" && !b.scheduled_at && isNew(initialDomain), b.outbox.window?.tz ?? browserTz(), {
+    const f = formFromBroadcast(b.outbox, b.scheduled_at, eligibleGuess, b.outbox.ramp.mode === "none" && !b.scheduled_at && settings?.defaults.delivery_mode !== "all_at_once" && isNew(initialDomain), b.outbox.window?.tz ?? browserTz(), {
       warmupPlan: settings?.defaults.warmup_schedule?.length ? planText(settings.defaults.warmup_schedule) : undefined,
       dayGap: settings?.defaults.day_gap_hours,
     });
@@ -230,7 +251,7 @@ function Composer({ b, reload, domains, segments, settings }: { b: Broadcast; re
         if (ae.status === 409) {
           stopped.current = true;
           toast.warn("This broadcast already started. Edits were not saved.");
-          replaceRoute(`/broadcasts/${id}`);
+          replaceRoute(`/broadcasts/${id}?locked=1`); // the detail page explains why
           return false;
         }
         pending.current = true;
@@ -514,7 +535,7 @@ function Composer({ b, reload, domains, segments, settings }: { b: Broadcast; re
   const onLaunched = () => {
     const at = schedIso ? new Date(schedIso) : new Date(Date.now() + 120_000);
     toast.success(schedIso ? <>Scheduled for <Num>{fmtWall(at, tz)}</Num></> : <>Sending starts at <Num>{at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</Num>. Cancel within <Num>2</Num> minutes from this page.</>);
-    replaceRoute(`/broadcasts/${id}`);
+    replaceRoute(`/broadcasts/${id}?locked=1`); // the detail page explains why
   };
 
   /* ---------- render ---------- */
@@ -533,6 +554,11 @@ function Composer({ b, reload, domains, segments, settings }: { b: Broadcast; re
 
   const detailsTab = (
     <>
+      {loadFail.settings && (
+        <Callout tone="warn" className="mb-4" actions={<Button size="sm" variant="ghost" onClick={loadFail.settings.reload}>Retry</Button>}>
+          Couldn't load your settings. Broadcast defaults and the postal address check are unavailable until they load.
+        </Callout>
+      )}
       <SectionTitle title="Envelope" first />
       <div className="grid gap-4">
         <Row label="From" htmlFor="b-from">
@@ -543,7 +569,9 @@ function Composer({ b, reload, domains, segments, settings }: { b: Broadcast; re
                 items={senders.map((s) => ({ label: s, key: s, onSelect: () => edit({ from: s }), checked: s === draft.from }))} />
             )}
           </div>
-          {draft.from && <DomainLine from={draft.from} domain={domain} />}
+          {draft.from && (loadFail.domains
+            ? <div className="mt-[6px]"><InlineLoadError what="your domains" onRetry={loadFail.domains.reload} /></div>
+            : <DomainLine from={draft.from} domain={domain} />)}
         </Row>
         <Row label="Reply-to"><ChipInput value={draft.reply_to} onChange={(v) => edit({ reply_to: v })} label="Reply-to" placeholder="Optional" /></Row>
         <Row label="Subject" htmlFor="b-subject">
@@ -563,12 +591,14 @@ function Composer({ b, reload, domains, segments, settings }: { b: Broadcast; re
       <SectionTitle title="Audience" />
       <div className="grid gap-4">
         <Row label="To">
+          {loadFail.segments ? <InlineLoadError what="segments" onRetry={loadFail.segments.reload} /> : (
           <Combobox
             label="Segment" value={draft.segment_id || null} placeholder="Pick a segment" searchPlaceholder="Search segments…" width={340}
             onChange={(v) => { setEligible(null); setAsContact(""); edit({ segment_id: v }); }}
             options={segments.map((s) => ({ value: s.id, label: s.name, meta: s.contacts_count != null ? s.contacts_count.toLocaleString("en-US") : undefined }))}
             empty={<>No segments yet. <a className="text-fg" href="#/audience/segments">Create one →</a></>}
           />
+          )}
           {segment && (
             <p className="mono text-[12px] text-muted mt-[6px]">
               {(segment.contacts_count ?? 0).toLocaleString("en-US")} contacts{eligible != null && <> · <span className="text-fg-2">{eligible.toLocaleString("en-US")} will receive</span></>}

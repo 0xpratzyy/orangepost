@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { checkFetchableUrl } from "./url-safety";
 
 const addressList = z.union([z.string().min(3), z.array(z.string().min(3)).min(1)]);
 
@@ -7,7 +8,14 @@ const attachment = z
     filename: z.string().min(1).optional(),
     // Base64 string, or a Node Buffer serialized as JSON ({ type: "Buffer", data: [...] }).
     content: z.union([z.string(), z.object({ type: z.literal("Buffer"), data: z.array(z.number()) })]).optional(),
-    path: z.string().url().optional(),
+    path: z
+      .string()
+      .url()
+      .superRefine((u, ctx) => {
+        const r = checkFetchableUrl(u);
+        if (!r.ok) ctx.addIssue({ code: "custom", message: `attachment path ${r.reason}` });
+      })
+      .optional(),
     content_type: z.string().optional(),
     contentType: z.string().optional(),
     content_id: z.string().optional(),

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
   ArrowSquareOut, BookOpen, CaretDoubleLeft, Copy, DotsThreeVertical, Globe, List as ListIcon, ListChecks, MagnifyingGlass, SignOut, X,
 } from "@phosphor-icons/react";
@@ -19,58 +19,58 @@ import { healthColor } from "./components/Status";
 import { PageHeader } from "./components/Layout";
 import { Button } from "./components/Button";
 
-import * as LoginM from "./Login";
-import * as OverviewM from "./pages/Overview";
-import * as EmailsM from "./pages/Emails";
-import * as EmailDetailM from "./pages/EmailDetail";
-import * as BroadcastsM from "./pages/Broadcasts";
-import * as BroadcastComposerM from "./pages/BroadcastComposer";
-import * as BroadcastDetailM from "./pages/BroadcastDetail";
-import * as TemplatesM from "./pages/Templates";
-import * as TemplateDetailM from "./pages/TemplateDetail";
-import * as AudienceM from "./pages/Audience";
-import * as ContactDetailM from "./pages/ContactDetail";
-import * as ImportM from "./pages/Import";
-import * as SuppressionsM from "./pages/Suppressions";
-import * as DomainsM from "./pages/Domains";
-import * as DomainDetailM from "./pages/DomainDetail";
-import * as WebhooksM from "./pages/Webhooks";
-import * as WebhookDetailM from "./pages/WebhookDetail";
-import * as ApiKeysM from "./pages/ApiKeys";
-import * as SettingsM from "./pages/Settings";
-import * as SetupM from "./pages/Setup";
-import * as OnboardingM from "./pages/Onboarding";
+import Login from "./Login";
 
-/* Page modules may export either `default` or a named component; take whichever exists. */
+/* Pages are code-split. Page modules may export either `default` or a named component; take whichever exists.
+ * To add a page: add `Name: lazyPage(() => import("./pages/Name"), "Name")` below and a case in useRouteElement().
+ * Login and the shell stay eager so the first paint needs no extra request. */
 type AnyPage = ComponentType<any>;
-function pick(mod: object, name: string): AnyPage {
-  const m = mod as Record<string, unknown>;
-  const c = (m.default ?? m[name]) as AnyPage | undefined;
-  return c ?? (() => <PageHeader title={name} sub="This page has not been built yet." />);
+function lazyPage(load: () => Promise<object>, name: string): AnyPage {
+  const Lazy = lazy(async () => {
+    const m = (await load()) as Record<string, unknown>;
+    const c = (m.default ?? m[name]) as AnyPage | undefined;
+    return { default: c ?? (() => <PageHeader title={name} sub="This page has not been built yet." />) };
+  });
+  return Lazy as AnyPage;
 }
 const P = {
-  Login: pick(LoginM, "Login"),
-  Overview: pick(OverviewM, "Overview"),
-  Emails: pick(EmailsM, "Emails"),
-  EmailDetail: pick(EmailDetailM, "EmailDetail"),
-  Broadcasts: pick(BroadcastsM, "Broadcasts"),
-  BroadcastComposer: pick(BroadcastComposerM, "BroadcastComposer"),
-  BroadcastDetail: pick(BroadcastDetailM, "BroadcastDetail"),
-  Templates: pick(TemplatesM, "Templates"),
-  TemplateDetail: pick(TemplateDetailM, "TemplateDetail"),
-  Audience: pick(AudienceM, "Audience"),
-  ContactDetail: pick(ContactDetailM, "ContactDetail"),
-  Import: pick(ImportM, "Import"),
-  Suppressions: pick(SuppressionsM, "Suppressions"),
-  Domains: pick(DomainsM, "Domains"),
-  DomainDetail: pick(DomainDetailM, "DomainDetail"),
-  Webhooks: pick(WebhooksM, "Webhooks"),
-  WebhookDetail: pick(WebhookDetailM, "WebhookDetail"),
-  ApiKeys: pick(ApiKeysM, "ApiKeys"),
-  Settings: pick(SettingsM, "Settings"),
-  Setup: pick(SetupM, "Setup"),
-  Onboarding: pick(OnboardingM, "Onboarding"),
+  Overview: lazyPage(() => import("./pages/Overview"), "Overview"),
+  Emails: lazyPage(() => import("./pages/Emails"), "Emails"),
+  EmailDetail: lazyPage(() => import("./pages/EmailDetail"), "EmailDetail"),
+  Broadcasts: lazyPage(() => import("./pages/Broadcasts"), "Broadcasts"),
+  BroadcastComposer: lazyPage(() => import("./pages/BroadcastComposer"), "BroadcastComposer"),
+  BroadcastDetail: lazyPage(() => import("./pages/BroadcastDetail"), "BroadcastDetail"),
+  Templates: lazyPage(() => import("./pages/Templates"), "Templates"),
+  TemplateDetail: lazyPage(() => import("./pages/TemplateDetail"), "TemplateDetail"),
+  Audience: lazyPage(() => import("./pages/Audience"), "Audience"),
+  ContactDetail: lazyPage(() => import("./pages/ContactDetail"), "ContactDetail"),
+  Import: lazyPage(() => import("./pages/Import"), "Import"),
+  Suppressions: lazyPage(() => import("./pages/Suppressions"), "Suppressions"),
+  Domains: lazyPage(() => import("./pages/Domains"), "Domains"),
+  DomainDetail: lazyPage(() => import("./pages/DomainDetail"), "DomainDetail"),
+  Webhooks: lazyPage(() => import("./pages/Webhooks"), "Webhooks"),
+  WebhookDetail: lazyPage(() => import("./pages/WebhookDetail"), "WebhookDetail"),
+  ApiKeys: lazyPage(() => import("./pages/ApiKeys"), "ApiKeys"),
+  Settings: lazyPage(() => import("./pages/Settings"), "Settings"),
+  Logs: lazyPage(() => import("./pages/Logs"), "Logs"),
+  Usage: lazyPage(() => import("./pages/Usage"), "Usage"),
+  ReceivedDetail: lazyPage(() => import("./pages/Received"), "ReceivedDetail"),
+  Setup: lazyPage(() => import("./pages/Setup"), "Setup"),
+  Onboarding: lazyPage(() => import("./pages/Onboarding"), "Onboarding"),
 };
+
+/* Suspense fallback while a page chunk loads: a header and list rows, same rhythm as the real pages. */
+function PageFallback() {
+  return (
+    <div className="pad pt-6" aria-busy="true" aria-label="Loading page">
+      <Skeleton w={160} h={22} />
+      <div className="mt-2"><Skeleton w={280} h={12} i={1} /></div>
+      <div className="grid gap-3 mt-8">
+        {[0, 1, 2, 3, 4, 5].map((i) => <Skeleton key={i} h={34} i={i} />)}
+      </div>
+    </div>
+  );
+}
 
 const REPO = "https://github.com/0xpratzyy/outbox";
 const RAIL_KEY = "outbox.rail";
@@ -81,7 +81,7 @@ export function App() {
   const { token } = useAuth();
   return (
     <>
-      {token ? <Shell /> : <P.Login />}
+      {token ? <Shell /> : <Login />}
       <Toaster />
     </>
   );
@@ -102,6 +102,7 @@ function useRouteElement(): { el: ReactNode; key: string } {
     case "":
       return page(P.Overview);
     case "emails":
+      if (s1 === "receiving" && s2) return page(P.ReceivedDetail, { id: s2 }, `received:${s2}`);
       return s1
         ? page(P.EmailDetail, { id: s1 }, `email:${s1}`)
         : page(P.Emails, { initialStatus: query.get("status") ?? "", initialQ: query.get("q") ?? "" });
@@ -129,6 +130,10 @@ function useRouteElement(): { el: ReactNode; key: string } {
       return page(P.ApiKeys);
     case "settings":
       return page(P.Settings);
+    case "logs":
+      return page(P.Logs);
+    case "usage":
+      return page(P.Usage);
     case "setup":
       return page(P.Setup);
     case "welcome":
@@ -241,7 +246,7 @@ function Shell() {
           </header>}
           <OfflineBand />
           <main className="content min-w-0 flex-1 pb-16" key={route.key}>
-            {route.el}
+            <Suspense fallback={<PageFallback />}>{route.el}</Suspense>
           </main>
         </div>
       </div>
@@ -340,7 +345,7 @@ const GROUPS: { label: string | null; keys: string[] }[] = [
   { label: null, keys: [""] },
   { label: "Send", keys: ["emails", "broadcasts", "templates"] },
   { label: "Audience", keys: ["audience", "suppressions"] },
-  { label: "Infrastructure", keys: ["domains", "webhooks", "api-keys", "settings"] },
+  { label: "Infrastructure", keys: ["domains", "webhooks", "api-keys", "logs", "usage", "settings"] },
 ];
 
 function SidebarBody({ rail, active, data, onSearch }: { rail: boolean; active: string; data: ShellData; onSearch: () => void }) {

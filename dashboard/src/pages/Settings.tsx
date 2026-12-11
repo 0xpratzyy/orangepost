@@ -237,7 +237,7 @@ export function Settings() {
   const savePref = async (key: string, patch: SettingsPatch) => { if (await save(key, patch)) setFrameKey((k) => k + 1); };
   const saveDefault = (key: string, patch: NonNullable<SettingsPatch["defaults"]>) => save(key, { defaults: patch });
   /** Optimistic switch or segment for one default; rolls back if the save fails. */
-  const setDefault = <K extends "safety_preset" | "pause_on_bounce" | "pause_on_complaint">(key: string, field: K, v: BroadcastDefaults[K]) => {
+  const setDefault = <K extends "delivery_mode" | "safety_preset" | "pause_on_bounce" | "pause_on_complaint">(key: string, field: K, v: BroadcastDefaults[K]) => {
     const prev = s?.defaults[field];
     res.mutate((x) => (x ? { ...x, defaults: { ...x.defaults, [field]: v } } : x));
     void saveDefault(key, { [field]: v }).then((ok) => { if (!ok) res.mutate((x) => (x ? { ...x, defaults: { ...x.defaults, [field]: prev } } : x)); });
@@ -296,6 +296,18 @@ export function Settings() {
                     {s.admin_email_source === "env" && !s.admin_email && <span className="block text-[12px] text-faint mt-[6px]">Using <span className="text-fg-2">{s.admin_email_effective}</span> from wrangler.jsonc.</span>}
                     <Saved s={st.alert} />
                   </SettingRow>
+                  <SettingRow title="Daily digest" description="One short email a day to the alert address: yesterday's sent, delivered, bounced and complained counts, broadcasts in flight, health and failures. Off by default.">
+                    <Toggle
+                      checked={!!s.digest_enabled}
+                      label="Send a daily digest"
+                      onChange={(v) => {
+                        res.mutate((x) => (x ? { ...x, digest_enabled: v } : x));
+                        void save("digest", { digest_enabled: v }).then((ok) => { if (!ok) res.mutate((x) => (x ? { ...x, digest_enabled: !v } : x)); });
+                      }}
+                    />
+                    {s.digest_enabled && !s.admin_email_effective && <span className="block text-[12px] text-faint mt-[6px]">Set an alert email above, or nothing is sent.</span>}
+                    <Saved s={st.digest} />
+                  </SettingRow>
                   <SettingRow title="Postal address" description="Required by CAN-SPAM in marketing email. Added to the auto footer.">
                     <TextSetting multiline label="Postal address" maxLength={500} value={s.postal_address ?? ""} placeholder={"Lumen Labs, 2261 Market St #4120\nSan Francisco, CA 94114"}
                       onCommit={(v) => void save("postal", { postal_address: v || null })} />
@@ -310,6 +322,12 @@ export function Settings() {
             <Group title="Broadcast defaults" sub="What a new broadcast starts with. Each one can change any of these in its Delivery section.">
               {!s ? <RowsSkel n={3} /> : (
                 <>
+                  <SettingRow title="Delivery" description={s.defaults.delivery_mode === "gradual" ? "New broadcasts ramp up over several days using the warmup plan below. Safest for a new domain." : "New broadcasts go to everyone as fast as pacing allows. Only for a warmed-up domain."}>
+                    <Segmented label="Default delivery" value={s.defaults.delivery_mode}
+                      onChange={(v) => setDefault("delivery", "delivery_mode", v)}
+                      options={[{ id: "gradual", label: "Gradual" }, { id: "all_at_once", label: "All at once" }]} />
+                    <Saved s={st.delivery} />
+                  </SettingRow>
                   <SettingRow title="Warmup plan" description={<>Daily volumes for a gradual send from a new domain. Lists above <Num>{CUSTOM_PLAN_MAX_LIST.toLocaleString("en-US")}</Num> start on the <Num>50</Num> × <Num>1.5</Num> preset instead. Clear the field to reset.</>}>
                     <PlanSetting value={planText(s.defaults.warmup_schedule)} onCommit={(v) => void saveDefault("plan", { warmup_schedule: v || null })} />
                     <Saved s={st.plan} />

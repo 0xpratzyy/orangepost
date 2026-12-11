@@ -121,8 +121,7 @@ export async function createContactFromBody(c: Context<AppEnv>, body: z.infer<ty
 
 /** Resend `contact.*` webhook data: includes `segment_ids` and (legacy) `audience_id`. Read before a delete. */
 export async function contactWebhookPayload(env: AppEnv["Bindings"], r: ContactRow) {
-  const { results } = await env.DB.prepare("SELECT segment_id FROM contact_segments WHERE contact_id = ?").bind(r.id).all<{ segment_id: string }>();
-  const segmentIds = results.map((x) => x.segment_id);
+  const segmentIds = ((await contactSegments(env, [r.id])).get(r.id) ?? []).map((x) => x.id); // includes filter segments it matches
   return {
     id: r.id,
     audience_id: segmentIds[0] ?? null,
@@ -259,16 +258,11 @@ contacts.delete("/:id", async (c) => {
 
 contacts.get("/:id/segments", async (c) => {
   const row = await requireContact(c.env, c.req.param("id"));
-  const page = await listPage<{ id: string; name: string; created_at: string }>(c.env.DB, "segments", {
-    ...parseListParams((k) => c.req.query(k)),
-    defaultAll: true,
-    from: "segments s JOIN contact_segments cs ON cs.segment_id = s.id",
-    alias: "s",
-    select: "s.id, s.name, s.created_at",
-    where: ["cs.contact_id = ?"],
-    args: [row.id],
-  });
-  return c.json(mapPage(page, (s) => ({ object: "segment", id: s.id, name: s.name, created_at: s.created_at })));
+  // Static memberships plus the filter segments this contact currently matches. Small set: no pagination.
+  const segs = (await contactSegments(c.env, [row.id])).get(row.id) ?? [];
+  const created = await c.env.DB.prepare("SELECT id, created_at FROM segments WHERE id IN (SELECT value FROM json_each(?))").bind(JSON.stringify(segs.map((s) => s.id))).all<{ id: string; created_at: string }>();
+  const at = new Map(created.results.map((r) => [r.id, r.created_at]));
+  return c.json({ object: "list", has_more: false, data: segs.map((s) => ({ object: "segment", id: s.id, name: s.name, created_at: at.get(s.id) ?? null })) });
 });
 
 contacts.post("/:id/segments/:segmentId", async (c) => {
@@ -281,6 +275,7 @@ contacts.post("/:id/segments/:segmentId", async (c) => {
 contacts.delete("/:id/segments/:segmentId", async (c) => {
   const row = await requireContact(c.env, c.req.param("id"));
   const segmentId = c.req.param("segmentId");
+  await assertSegments(c.env, [segmentId]); // 404 for an unknown segment, 409 for a filter-based one
   const res = await c.env.DB.prepare("DELETE FROM contact_segments WHERE contact_id = ? AND segment_id = ?").bind(row.id, segmentId).run();
   if (!res.meta.changes) {
     const seg = await c.env.DB.prepare("SELECT id FROM segments WHERE id = ?").bind(segmentId).first();

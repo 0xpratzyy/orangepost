@@ -36,7 +36,8 @@ export type EventType =
   | "broadcast.completed"
   | "broadcast.canceled"
   | "broadcast.aborted"
-  | "broadcast.batch_completed";
+  | "broadcast.batch_completed"
+  | "email.received";
 
 export const EMAIL_EVENT_TYPES: EmailEventType[] = [
   "email.scheduled", "email.sent", "email.delivered", "email.delivery_delayed", "email.bounced",
@@ -52,6 +53,7 @@ export const EVENT_TYPES: EventType[] = [
   "domain.created", "domain.updated", "domain.deleted",
   "broadcast.started", "broadcast.paused", "broadcast.resumed", "broadcast.completed",
   "broadcast.canceled", "broadcast.aborted", "broadcast.batch_completed",
+  "email.received",
 ];
 
 export interface EmailRow {

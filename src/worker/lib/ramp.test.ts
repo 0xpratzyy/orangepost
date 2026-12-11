@@ -54,3 +54,19 @@ test("§7 volumes unchanged", () => {
   assert.deepEqual(projectRamp(533, { mode: "schedule", schedule: [50, 150, "rest"] }).days.map((d) => d.planned), [50, 150, 333]);
   assert.deepEqual(projectRamp(533, { mode: "schedule", schedule: [50, 150] }).days.map((d) => d.planned), [50, 150, 150, 150, 33]);
 });
+
+test("no send window: day 2 starts exactly when the gap has elapsed, not at the next midnight", () => {
+  const s2 = { mode: "schedule" as const, schedule: [50, "rest" as const] };
+  // 50 at 1 per 15 s = 4 per min -> 13 min; D1 starts 14:00 closes ~14:13; +8 h = 22:13 the same date.
+  const p = projectRamp(100, s2, "2026-12-10T14:00:00Z", "UTC", undefined, { dayGapHours: 8 });
+  assert.deepEqual(dates(p), ["2026-12-10", "2026-12-10"]);
+  // +10 h from 14:13 = 00:13 next date.
+  assert.deepEqual(dates(projectRamp(100, s2, "2026-12-10T14:00:00Z", "UTC", undefined, { dayGapHours: 10 })), ["2026-12-10", "2026-12-11"]);
+  // A real window keeps the later-date rule: 8 h gap from 09:04 is 17:04 (in window) but still lands on Dec 11.
+  assert.deepEqual(dates(projectRamp(100, s2, "2026-12-10T09:00:00Z", "UTC", undefined, { dayGapHours: 8, timing: win })), ["2026-12-10", "2026-12-11"]);
+});
+
+test("no send window and a 0 h gap keeps the later-date rule (days do not merge)", () => {
+  const s2 = { mode: "schedule" as const, schedule: [50, "rest" as const] };
+  assert.deepEqual(dates(projectRamp(100, s2, "2026-12-10T14:00:00Z", "UTC", undefined, { dayGapHours: 0 })), ["2026-12-10", "2026-12-11"]);
+});

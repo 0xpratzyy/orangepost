@@ -28,6 +28,8 @@ import { BubbleToolbar } from "./BubbleToolbar";
 import { BlockHandle } from "./BlockHandle";
 import { VariablePopover } from "./VariablePopover";
 import { BlockAttributes } from "./BlockPanel";
+import { UploadBar } from "./ImageUpload";
+import { imageAttrsFor, imageFilesFrom, uploadImage } from "./upload";
 import type { EmailEditorHandle, EmailEditorProps } from "./api";
 import type { EmailDoc, SelectedBlock } from "./types";
 import "./editor.css";
@@ -154,6 +156,15 @@ export default function EmailEditor(props: EmailEditorProps) {
   const [contentError, setContentError] = useState(false);
   const locked = readOnly || contentError;
   const canvas = useRef<HTMLDivElement>(null);
+  // Images pasted or dropped into the text: uploaded here, then inserted as an image block where they landed.
+  const [uploads, setUploads] = useState<{ id: number; name: string; pct: number }[]>([]);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!uploadError) return;
+    const t = setTimeout(() => setUploadError(null), 8000);
+    return () => clearTimeout(t);
+  }, [uploadError]);
+  const insertImages = useRef<(files: File[], pos: number | null) => void>(() => {});
 
   const extensions = useMemo(() => [
     StarterKit.configure({
@@ -227,6 +238,21 @@ export default function EmailEditor(props: EmailEditorProps) {
         view.dispatch(tr);
         return true;
       },
+      // An image on the clipboard (a screenshot, "Copy image") or dropped from the desktop is uploaded and inserted.
+      handlePaste: (view, event) => {
+        const files = imageFilesFrom(event.clipboardData, { requireNoText: true });
+        if (!files.length || !view.editable) return false;
+        event.preventDefault();
+        insertImages.current(files, view.state.selection.to);
+        return true;
+      },
+      handleDrop: (view, event, _slice, moved) => {
+        const files = moved ? [] : imageFilesFrom(event.dataTransfer);
+        if (!files.length || !view.editable) return false;
+        event.preventDefault();
+        insertImages.current(files, view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos ?? null);
+        return true;
+      },
       transformPastedHTML: (html) => flattenTables(html),
       transformPasted: (slice, view) => {
         const $from = view.state.selection.$from;
@@ -238,6 +264,37 @@ export default function EmailEditor(props: EmailEditorProps) {
     onUpdate: ({ editor: e }) => emit(e),
     onTransaction: ({ editor: e }) => report(e),
   }, []);
+
+  insertImages.current = (files, at) => {
+    if (!editor || editor.isDestroyed) return;
+    setUploadError(null);
+    // Several files go in the order given, each after the one before it.
+    void (async () => {
+      let pos = at;
+      for (const file of files) {
+        const id = Date.now() + Math.random();
+        setUploads((u) => [...u, { id, name: file.name || "image", pct: 0 }]);
+        try {
+          const asset = await uploadImage(file, (f) => setUploads((u) => u.map((x) => (x.id === id ? { ...x, pct: Math.min(0.98, f) } : x))));
+          if (editor.isDestroyed) return;
+          const type = editor.state.schema.nodes.image!;
+          const $p = editor.state.doc.resolve(Math.min(pos ?? editor.state.selection.to, editor.state.doc.content.size));
+          let target = editor.state.doc.content.size;
+          for (let d = $p.depth; d >= 1; d--) {
+            const idx = $p.indexAfter(d - 1);
+            if ($p.node(d - 1).canReplaceWith(idx, idx, type)) { target = $p.after(d); break; }
+          }
+          const attrs = { alt: "", align: "center", href: "", ...imageAttrsFor(asset, styles.width - styles.padding * 2) };
+          editor.chain().insertContentAt(target, { type: "image", attrs }).run();
+          pos = target + 1;
+        } catch (e) {
+          setUploadError(e instanceof Error ? e.message : "Upload failed.");
+        } finally {
+          setUploads((u) => u.filter((x) => x.id !== id));
+        }
+      }
+    })();
+  };
 
   // External value changes (template picked, import, server copy) without clobbering the cursor on echoes.
   useEffect(() => {
@@ -359,6 +416,14 @@ export default function EmailEditor(props: EmailEditorProps) {
             <WarningCircle size={14} weight="bold" />
             <span>Some blocks in this email don't fit the visual editor, so it opened read-only and the saved HTML stays as it is. To change it, use the HTML tab and edit the HTML by hand.</span>
           </p>
+        )}
+        {(uploads.length > 0 || uploadError) && (
+          <div className="ox-uploads" role="status">
+            {uploads.map((u) => (
+              <span key={u.id} className="ox-uploads-row"><span className="mono truncate">{u.name}</span><UploadBar pct={u.pct} label={`Uploading ${u.name}`} /></span>
+            ))}
+            {uploadError && <span className="ox-uploads-err" role="alert">{uploadError}</span>}
+          </div>
         )}
         <div ref={canvas} className="ox-canvas" style={canvasVars} onMouseDown={onCanvasMouseDown}>
           <div className="ox-paper" style={paperVars} data-font={styles.font}>

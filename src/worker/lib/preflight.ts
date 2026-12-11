@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { effectiveTracking } from "./tracking-flags";
 import { domainOf } from "./address";
 import {
   CF_EVENT_TYPES,
@@ -14,6 +15,7 @@ import { hasUnsubscribeTag } from "./footer";
 import { htmlToText } from "./html-to-text";
 import { findUnknownMergeTags } from "./merge";
 import { getPublicUrl } from "./public-url";
+import { SEVERE_HEALTH } from "./safety";
 import { now } from "./util";
 
 /**
@@ -42,6 +44,9 @@ export interface PreflightResult {
 }
 
 export const OVERRIDE_PHRASE = "SEND ANYWAY";
+
+/** Above this many recipients, missing delivery events block the launch (no override), ramp or not. */
+export const EVENTS_REQUIRED_ABOVE = 100;
 
 const SHORTENERS = [
   "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly", "rebrand.ly", "cutt.ly", "shorturl.at", "tiny.cc",
@@ -188,6 +193,16 @@ export async function runPreflightFor(env: Env, b: BroadcastRow, opts: { publicU
     ...(urlOk ? {} : { fix: { kind: "open_settings" as const, label: "Open Settings" } }),
   });
 
+  let audience = { segment_total: 0, unsubscribed: 0, suppressed: 0, topic_excluded: 0, eligible: 0 };
+  try {
+    audience = await eligibility(env, segmentId, b.topic_id);
+  } catch {
+    // unknown topic etc. → 0 eligible
+  }
+  // Without delivery events the bounce/complaint auto-pause is blind: a gradual ramp or a list above this size must have them.
+  const recipients = ["draft", "scheduled"].includes(b.status) ? audience.eligible : Math.max(audience.eligible, b.total_recipients);
+  const eventsRequired = gradual || recipients > EVENTS_REQUIRED_ABOVE;
+
   const since7 = new Date(Date.now() - 7 * 86_400_000).toISOString();
   const placeholders = CF_EVENT_TYPES.map(() => "?").join(",");
   const [sent7, events7, everSent, everEvents] = await Promise.all([
@@ -199,8 +214,8 @@ export async function runPreflightFor(env: Env, b: BroadcastRow, opts: { publicU
   const eventsBroken = (sent7 > 0 && events7 === 0) || (everSent === 0 && everEvents === 0) || (everSent > 0 && everEvents === 0);
   checks.push({
     id: "events_flowing",
-    severity: sev(eventsBroken, gradual ? "critical" : "warning"),
-    overridable: !gradual,
+    severity: sev(eventsBroken, eventsRequired ? "critical" : "warning"),
+    overridable: !eventsRequired,
     message: !eventsBroken
       ? "Delivery events are arriving from Cloudflare"
       : everSent === 0
@@ -255,12 +270,6 @@ export async function runPreflightFor(env: Env, b: BroadcastRow, opts: { publicU
     message: emptyContent ? (!b.subject?.trim() ? "The subject is empty." : "The email has no content.") : "Subject and content are set",
   });
 
-  let audience = { segment_total: 0, unsubscribed: 0, suppressed: 0, topic_excluded: 0, eligible: 0 };
-  try {
-    audience = await eligibility(env, segmentId, b.topic_id);
-  } catch {
-    // unknown topic etc. → 0 eligible
-  }
   checks.push({
     id: "no_recipients",
     severity: sev(audience.eligible === 0, "critical"),
@@ -274,14 +283,16 @@ export async function runPreflightFor(env: Env, b: BroadcastRow, opts: { publicU
   });
 
   const health = await latestAccountHealth(env);
+  const healthBlocked = !!health && (SEVERE_HEALTH as string[]).includes(health.level);
+  const healthRates = health ? `7-day bounce ${(health.bounce_rate_7d * 100).toFixed(1)}%, complaint ${(health.complaint_rate_7d * 100).toFixed(2)}%` : "";
+  // Not overridable: "send anyway" cannot launch into a Critical or Suspended account.
   checks.push({
     id: "health_suspended",
-    severity: sev(health?.level === "suspended", "critical"),
-    overridable: true,
-    message:
-      health?.level === "suspended"
-        ? `Account health is Suspended (7-day bounce ${(health.bounce_rate_7d * 100).toFixed(1)}%, complaint ${(health.complaint_rate_7d * 100).toFixed(2)}%).`
-        : `Account health: ${health?.level ?? "no data yet"}`,
+    severity: sev(healthBlocked, "critical"),
+    overridable: false,
+    message: healthBlocked
+      ? `Account health is ${health!.level === "suspended" ? "Suspended" : "Critical"} (${healthRates}). New broadcasts can't launch until it recovers.`
+      : `Account health: ${health?.level ?? "no data yet"}`,
   });
 
   // ---------------------------------------------------------------- warnings: content
@@ -403,7 +414,8 @@ export async function runPreflightFor(env: Env, b: BroadcastRow, opts: { publicU
     message: imageOnly ? "The body is almost only images. Add real text; image-only email is a spam signal." : "The body has text",
   });
 
-  const opens = env.TRACK_OPENS === "true";
+  // Per-domain open tracking overrides the global default (see lib/tracking-flags.ts).
+  const opens = (await effectiveTracking(env, b.from_addr)).opens;
   checks.push({
     id: "open_tracking_on",
     severity: sev(opens && gradual, "warning"),

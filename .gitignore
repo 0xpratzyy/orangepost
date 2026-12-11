@@ -5,3 +5,4 @@ dist
 *.log
 .DS_Store
 .outbox.local.json
+dist-worker
