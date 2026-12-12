@@ -178,7 +178,7 @@ export function Setup() {
           <TestEmailForm focusOnParam onSent={onSent} />
           <section aria-labelledby="sdk-h">
             <h2 id="sdk-h" className="t-h2">Use the SDK</h2>
-            <p className="text-[13px] text-muted mt-1 mb-3 leading-[1.55]">Outbox speaks Resend's API. Point the SDK at this deployment and keep your code.</p>
+            <p className="text-[13px] text-muted mt-1 mb-3 leading-[1.55]">Orangepost speaks Resend's API. Point the SDK at this deployment and keep your code.</p>
             <CodeBlock tabs={sdkTabs(origin)} />
           </section>
           <section aria-labelledby="verify-h">

@@ -28,7 +28,7 @@ export async function handleWebhookBatch(batch: MessageBatch<WebhookJob>, env: E
         method: "POST",
         headers: {
           "content-type": "application/json",
-          "user-agent": "Outbox-Webhooks/1.0",
+          "user-agent": "Orangepost-Webhooks/1.0",
           "svix-id": d.id,
           "svix-timestamp": String(ts),
           "svix-signature": await signWebhook(d.secret, d.id, ts, d.payload),

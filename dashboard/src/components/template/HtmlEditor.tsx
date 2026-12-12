@@ -54,8 +54,8 @@ export function HtmlEditor({ value, onChange, variables, readOnly }: { value: st
       </div>
       <p className={`text-[12px] mt-2 flex items-start gap-2 ${hasUnsub ? "text-muted" : "text-warn"}`}>
         {hasUnsub
-          ? <><CheckCircle size={13} weight="bold" className="text-accent mt-[2px] flex-none" /><span>Unsubscribe link found. Broadcasts add the one-click header on send.</span></>
-          : <>No unsubscribe link. Fine for receipts; a broadcast using this template gets Outbox's footer appended.</>}
+          ? <><CheckCircle size={13} weight="bold" className="text-ok mt-[2px] flex-none" /><span>Unsubscribe link found. Broadcasts add the one-click header on send.</span></>
+          : <>No unsubscribe link. Fine for receipts; a broadcast using this template gets Orangepost's footer appended.</>}
       </p>
     </div>
   );

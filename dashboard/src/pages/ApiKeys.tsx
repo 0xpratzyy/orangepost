@@ -49,7 +49,7 @@ function CreateKeyModal({ open, onClose, onCreated, domains }: { open: boolean; 
             <CopyButton text={token} label="Copy" size="md" />
           </div>
         </Field>
-        <Callout flat tone="warn" className="mt-4" title="You won't see this again.">Outbox stores only a hash. If you lose it, delete the key and create another.</Callout>
+        <Callout flat tone="warn" className="mt-4" title="You won't see this again.">Orangepost stores only a hash. If you lose it, delete the key and create another.</Callout>
         <div className="mt-5"><CodeBlock flat tabs={sdkTabs(token)} /></div>
       </Modal>
     );

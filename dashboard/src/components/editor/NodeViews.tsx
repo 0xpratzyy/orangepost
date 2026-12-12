@@ -184,7 +184,7 @@ export function UnsubscribeView({ node }: NodeViewProps) {
   return (
     <NodeViewWrapper as="p" className="ox-block ox-unsub">
       <NodeViewContent<"span"> as="span" className="ox-unsub-text" />
-      <span contentEditable={false} className="ox-unsub-fixed" title="Links to the one-click unsubscribe page. Outbox fills it in per recipient.">
+      <span contentEditable={false} className="ox-unsub-fixed" title="Links to the one-click unsubscribe page. Orangepost fills it in per recipient.">
         {empty ? "" : " "}<span className="ox-unsub-link">{String(node.attrs.linkText || "Unsubscribe")}</span>
       </span>
     </NodeViewWrapper>

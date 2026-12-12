@@ -105,7 +105,7 @@ export function Modal({ open, onClose, title, sub, footer, width, children, labe
           >
             <button type="button" data-close className="icon-btn absolute right-3 top-3" aria-label="Close" title="Close (Esc)" onClick={onClose}><X size={15} /></button>
             {(title || sub) && (
-              <div className="modal-head pr-12">
+              <div className={`modal-head pr-12${children ? "" : " pb-[18px]"}`}>
                 {title && <h2 className="text-[16px] font-semibold leading-[22px]">{title}</h2>}
                 {sub && <p className="text-[13px] text-muted mt-1">{sub}</p>}
               </div>

@@ -72,15 +72,15 @@
 /* the block whose settings are showing, and node selections */
 .ox-prose .ox-active:not(.ox-var-wrap),
 .ox-prose .ProseMirror-selectednode:not(.ox-var-wrap) {
-  outline: 1px solid #6fd69a; outline-offset: 4px; border-radius: 3px;
+  outline: 1px solid #ff8f3f; outline-offset: 4px; border-radius: 3px;
 }
 .ox-prose .ox-active.ox-columns { outline-offset: 8px; }
 /* buttons and images: the ring hugs the element, not the full-width row it sits in */
 .ox-prose :is(.node-button, .node-image):is(.ox-active, .ProseMirror-selectednode) { outline: none; }
 .ox-prose :is(.node-button, .node-image):is(.ox-active, .ProseMirror-selectednode) :is(.ox-btn, .ox-img) {
-  outline: 1px solid #6fd69a; outline-offset: 3px;
+  outline: 1px solid #ff8f3f; outline-offset: 3px;
 }
-.ox-prose .node-image:is(.ox-active, .ProseMirror-selectednode) .ox-img-empty { border-style: solid; border-color: #6fd69a; }
+.ox-prose .node-image:is(.ox-active, .ProseMirror-selectednode) .ox-img-empty { border-style: solid; border-color: #ff8f3f; }
 .ox-prose .ProseMirror-gapcursor::after { border-top-color: var(--ox-text); }
 
 /* ---------- button ---------- */
@@ -124,7 +124,7 @@
   background: var(--ox-paper); color: var(--ox-text); font: 450 12.5px var(--font-mono); outline: none;
   transition: border-color var(--t-fast) var(--ease);
 }
-.ox-img-input:focus { border-color: #6fd69a; }
+.ox-img-input:focus { border-color: #ff8f3f; }
 .ox-img-input::placeholder { color: var(--ox-ph); font-family: var(--font-sans); }
 .ox-img-add {
   height: 30px; padding: 0 12px; border-radius: 6px; border: 0; background: var(--ox-text); color: var(--ox-paper);
@@ -133,7 +133,7 @@
 .ox-img-add:active { transform: translateY(1px); }
 .ox-img-add:disabled { opacity: 0.35; cursor: default; }
 .ox-img-hint { font-size: 11.5px; color: var(--ox-muted); }
-.ox-img-empty[data-over] { border-style: solid; border-color: #6fd69a; background: color-mix(in srgb, #6fd69a 10%, var(--ox-code-bg)); }
+.ox-img-empty[data-over] { border-style: solid; border-color: #ff8f3f; background: color-mix(in srgb, #ff8f3f 10%, var(--ox-code-bg)); }
 .ox-img-or { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
 .ox-img-upload {
   display: inline-flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 6px;
@@ -144,13 +144,13 @@
 .ox-img-upload:disabled { opacity: 0.4; cursor: default; }
 /* thin determinate progress bar: only transform animates */
 .ox-upbar { display: block; width: min(240px, 100%); height: 2px; border-radius: 2px; background: color-mix(in srgb, var(--ox-text) 14%, transparent); overflow: hidden; }
-.ox-upbar > i { display: block; height: 100%; width: 100%; background: #6fd69a; transform-origin: left center; transition: transform 120ms linear; }
+.ox-upbar > i { display: block; height: 100%; width: 100%; background: #ff8f3f; transform-origin: left center; transition: transform 120ms linear; }
 /* an image whose URL mail clients can't reach */
 .ox-img-warn {
   position: absolute; left: 8px; bottom: 8px; right: 8px; max-width: max-content; padding: 3px 8px; border-radius: 4px;
   background: rgba(17, 17, 19, 0.78); color: #fff; font: 500 11px/16px var(--font-sans);
 }
-.ox-img-warn a { color: #6fd69a; text-decoration: none; font-weight: 600; }
+.ox-img-warn a { color: #ff8f3f; text-decoration: none; font-weight: 600; }
 .ox-img-warn a:hover { color: #fff; }
 /* uploads started by paste or drop in the text */
 .ox-uploads { display: grid; gap: 6px; padding: 8px 12px; font: 450 12px/1.4 var(--font-sans); color: var(--muted, #888); }
@@ -227,7 +227,7 @@
   font-family: SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.82em; line-height: 1.45; white-space: nowrap;
   cursor: pointer; user-select: none; vertical-align: baseline; transition: border-color var(--t-fast) var(--ease), background-color var(--t-fast) var(--ease);
 }
-.ox-var:hover, .ox-var[data-selected] { border-color: #6fd69a; background: #d6f2e2; }
+.ox-var:hover, .ox-var[data-selected] { border-color: #ff8f3f; background: #ffe4d1; }
 .ox-var-fb { font-family: inherit; opacity: 0.72; }
 .ox-var-fb::before { content: "·"; margin: 0 4px; opacity: 0.7; }
 .ox-var[data-unknown] { background: #fdeceb; border-color: #f4c7c3; color: #8f1d14; }

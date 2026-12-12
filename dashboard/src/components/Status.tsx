@@ -4,12 +4,12 @@ import {
   type Icon as PhIcon,
 } from "@phosphor-icons/react";
 
-/* Hue budget: accent, danger, warn. Everything else is a neutral grey; states are told apart by glyph. */
+/* Hue budget: tone "accent" means success and renders in --ok green (the brand orange is for actions); danger, warn. Everything else is a neutral grey; states are told apart by glyph. */
 
 export type Tone = "accent" | "danger" | "warn" | "neutral" | "muted" | "faint";
 
 export const TONE_COLOR: Record<Tone, string> = {
-  accent: "var(--accent)",
+  accent: "var(--ok)",
   danger: "var(--danger)",
   warn: "var(--warn)",
   neutral: "var(--fg-2)",
@@ -17,7 +17,7 @@ export const TONE_COLOR: Record<Tone, string> = {
   faint: "var(--faint)",
 };
 export const TONE_SOFT: Record<Tone, string> = {
-  accent: "var(--accent-soft)",
+  accent: "var(--ok-soft)",
   danger: "var(--danger-soft)",
   warn: "var(--warn-soft)",
   neutral: "var(--active)",
@@ -257,7 +257,7 @@ export function Dot({ tone = "neutral", color, size = 6, square, breathe, title,
 /** Domain health → dot colour (sidebar + domain lists). */
 export function healthColor(health?: string | null): string {
   switch (health) {
-    case "healthy": return "var(--accent)";
+    case "healthy": return "var(--ok)";
     case "warning": case "flagged": return "var(--warn)";
     case "critical": case "suspended": return "var(--danger)";
     case "insufficient": return "var(--muted)";

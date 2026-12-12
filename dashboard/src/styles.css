@@ -1,6 +1,6 @@
 @import "tailwindcss";
 
-/* Outbox dashboard tokens (DESIGN_SPEC §2). Dark by default, light via [data-theme="light"]. One accent. No hues beyond accent / danger / warn. */
+/* Orangepost dashboard tokens (DESIGN_SPEC §2). Dark by default, light via [data-theme="light"]. One accent (orange). Green, yellow and red are status only. */
 
 @theme inline {
   --font-sans: "Geist Variable", system-ui, -apple-system, "Segoe UI", sans-serif;
@@ -32,6 +32,8 @@
   --color-accent-ink: var(--accent-ink);
   --color-accent-soft: var(--accent-soft);
   --color-accent-line: var(--accent-line);
+  --color-ok: var(--ok);
+  --color-ok-soft: var(--ok-soft);
 
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
@@ -82,25 +84,28 @@
   /* ---- lines ---- */
   --line: rgba(255, 255, 255, 0.07);
   --line-strong: rgba(255, 255, 255, 0.12);
-  --line-focus: rgba(111, 214, 154, 0.55);
+  --line-focus: rgba(255, 143, 63, 0.55);
 
-  /* ---- the one accent ---- */
-  --accent: #6fd69a;
-  --accent-hover: #86e0ab;
-  --accent-ink: #07130c;
-  --accent-soft: rgba(111, 214, 154, 0.12);
-  --accent-line: rgba(111, 214, 154, 0.32);
+  /* ---- the one accent: Orangepost orange ---- */
+  --accent: #ff833e;
+  --accent-hover: #ffa463;
+  --accent-ink: #1c0b00;
+  --accent-soft: rgba(255, 143, 63, 0.12);
+  --accent-line: rgba(255, 143, 63, 0.32);
 
   /* ---- semantic (status only, never decoration) ---- */
   --danger: #ef7b7b;
   --danger-soft: rgba(239, 123, 123, 0.12);
-  --warn: #e5b567;
-  --warn-soft: rgba(229, 181, 103, 0.12);
+  --warn: #e9cd5b;
+  --warn-soft: rgba(233, 205, 91, 0.12);
+  /* success state (delivered, healthy, subscribed). Status only: the brand colour is --accent. */
+  --ok: #6fd69a;
+  --ok-soft: rgba(111, 214, 154, 0.12);
 
   /* ---- email status palette ---- */
-  --st-delivered: var(--accent);
-  --st-opened: var(--accent);
-  --st-clicked: var(--accent);
+  --st-delivered: var(--ok);
+  --st-opened: var(--ok);
+  --st-clicked: var(--ok);
   --st-sent: #c2c2c8;
   --st-queued: #8d8d96;
   --st-scheduled: #8d8d96;
@@ -121,10 +126,11 @@
   --ivory: #ececef;
   --bar: rgba(194, 194, 200, 0.28);
 
-  /* primary button fill: ivory (Resend-style). Accent stays for state + "commit" actions. */
-  --btn-primary: var(--ivory);
-  --btn-primary-hover: #ffffff;
-  --btn-primary-ink: #0f0f11;
+  /* primary button fill: the brand orange */
+  --chart-orange: #ff681f;
+  --btn-primary: #ff661f;
+  --btn-primary-hover: #ff803e;
+  --btn-primary-ink: #191814;
 
   /* ---- type scale (px) ---- */
   --t-11: 11px;  --t-12: 12px;  --t-13: 13px;  --t-14: 14px;
@@ -182,18 +188,20 @@
 
   --line: rgba(0, 0, 0, 0.08);
   --line-strong: rgba(0, 0, 0, 0.14);
-  --line-focus: rgba(31, 157, 85, 0.5);
+  --line-focus: rgba(212, 96, 12, 0.5);
 
-  --accent: #1f9d55;
-  --accent-hover: #188a49;
+  --accent: #b94b08;
+  --accent-hover: #bb5409;
   --accent-ink: #ffffff;
-  --accent-soft: rgba(31, 157, 85, 0.1);
-  --accent-line: rgba(31, 157, 85, 0.32);
+  --accent-soft: rgba(212, 96, 12, 0.1);
+  --accent-line: rgba(212, 96, 12, 0.32);
 
   --danger: #d03b3b;
   --danger-soft: rgba(208, 59, 59, 0.09);
-  --warn: #b26f0e;
-  --warn-soft: rgba(178, 111, 14, 0.1);
+  --warn: #9c7a00;
+  --warn-soft: rgba(156, 122, 0, 0.1);
+  --ok: #1f9d55;
+  --ok-soft: rgba(31, 157, 85, 0.1);
 
   --st-sent: #3f3f46;
   --st-queued: #6b6b74;
@@ -206,8 +214,6 @@
   --check-ink: #ffffff;
   --ivory: #17171a;
   --bar: rgba(63, 63, 70, 0.22);
-  --btn-primary-hover: #2c2c32;
-  --btn-primary-ink: #ffffff;
 
   --shadow-frame: 0 0 0 1px rgba(0, 0, 0, 0.03), 0 24px 64px -32px rgba(0, 0, 0, 0.22);
   --shadow-pop: 0 0 0 1px rgba(0, 0, 0, 0.05), 0 16px 40px -14px rgba(0, 0, 0, 0.2);
@@ -231,7 +237,7 @@
   a { color: inherit; text-decoration: none; }
   button { font: inherit; color: inherit; cursor: pointer; }
   input, textarea, select { font: inherit; color: inherit; }
-  ::selection { background: rgba(111, 214, 154, 0.22); color: var(--fg); }
+  ::selection { background: rgba(255, 143, 63, 0.24); color: var(--fg); }
 
   .mono {
     font-family: var(--font-mono);
@@ -256,7 +262,7 @@
   .metric-tab { position: relative; transition: background-color var(--t-fast) var(--ease), transform var(--t-fast) var(--ease); }
   .metric-tab:hover { background: var(--hover); }
   .metric-tab:active { transform: scale(0.99); }
-  .metric-tab[data-on] { background: var(--sunk); box-shadow: inset 0 0 0 1px var(--line); }
+  .metric-tab[data-on] { background: var(--accent-soft); }
   .metric-tab:focus-visible { outline: 2px solid var(--line-focus); outline-offset: 1px; }
   .display { font-weight: 600; letter-spacing: -0.03em; line-height: 1.08; }
   .link { color: var(--fg); transition: color var(--t-fast) var(--ease); display: inline-flex; align-items: center; gap: 4px; }
@@ -351,7 +357,7 @@
     content: ""; position: absolute; left: 0; bottom: 0; height: 2px; width: 40%;
     background: var(--accent); animation: sweep 1.1s var(--ease) infinite;
   }
-  .btn-primary[aria-busy="true"]::after, .btn-accent[aria-busy="true"]::after { background: rgba(7, 19, 12, 0.3); }
+  .btn-primary[aria-busy="true"]::after, .btn-accent[aria-busy="true"]::after { background: rgba(28, 11, 0, 0.3); }
   .btn-hold { position: relative; }
   .btn-hold .hold-fill { position: absolute; inset: 0; background: var(--accent-hover); transform-origin: left; transform: scaleX(0); pointer-events: none; }
   .btn-hold > span { position: relative; }
@@ -546,7 +552,7 @@
   .callout { display: flex; align-items: flex-start; gap: 12px; padding: 10px 14px; border-left: 2px solid var(--line-strong); border-radius: 0 8px 8px 0; }
   .callout[data-tone="warn"] { border-left-color: var(--warn); background: rgba(229, 181, 103, 0.072); }
   .callout[data-tone="danger"] { border-left-color: var(--danger); background: rgba(239, 123, 123, 0.072); }
-  .callout[data-tone="accent"] { border-left-color: var(--accent); background: rgba(111, 214, 154, 0.072); }
+  .callout[data-tone="accent"] { border-left-color: var(--accent); background: rgba(255, 143, 63, 0.072); }
   .callout[data-flat="true"] { background: transparent; }
 
   /* ---------- progress ---------- */
@@ -582,6 +588,7 @@
   .nav-item svg { flex: none; }
   .nav-item:hover { color: var(--fg-2); background: var(--hover); }
   .nav-item[aria-current="page"] { color: var(--fg); background: var(--active); }
+  .nav-item[aria-current="page"] svg { color: var(--accent); }
   .nav-item[data-rail="true"] { width: 36px; height: 36px; padding: 0; justify-content: center; margin-inline: auto; }
   .nav-meta { margin-left: auto; font-family: var(--font-mono); font-variant-numeric: tabular-nums; font-size: 11px; color: var(--faint); display: inline-flex; align-items: center; gap: 5px; }
   .nav-count-danger { display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 6px; background: var(--danger-soft); color: var(--danger); font-family: var(--font-mono); font-size: 11px; }
@@ -594,7 +601,8 @@
   .search-field { display: flex; align-items: center; gap: 8px; width: 100%; height: 34px; padding: 0 8px 0 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--sunk); color: var(--faint); font-size: 13px; text-align: left; transition: border-color var(--t-fast) var(--ease), color var(--t-fast) var(--ease); }
   .search-field:hover { border-color: var(--line-strong); color: var(--muted); }
   .sheet { animation: sheet-l var(--t-slow) var(--ease) both; }
-  .brand-tile { display: grid; place-items: center; flex: none; width: 28px; height: 28px; border-radius: 8px; background: var(--active); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.06); }
+  .brand-tile { flex: none; height: auto; transition: transform var(--t-base) var(--ease); }
+  a:hover .brand-tile { transform: translateY(-1px) rotate(-6deg); }
 
   /* ---------- command palette ---------- */
   .palette { width: min(560px, calc(100vw - 32px)); border-radius: 12px; background: var(--raised); border: 1px solid var(--line); box-shadow: var(--shadow-pop); overflow: hidden; animation: pop var(--t-fast) var(--ease) both; }
@@ -692,4 +700,40 @@
   @media (max-width: 1023px) {
     .ob-foot { position: sticky; bottom: 0; margin-inline: calc(var(--gut) * -1); padding: 14px var(--gut) calc(14px + env(safe-area-inset-bottom)); background: linear-gradient(180deg, transparent, var(--bg) 22%); }
   }
+}
+
+/* A folded envelope on the sign-in screen, outside the working dashboard. */
+@layer components {
+  .mail-art {
+    position: relative; isolation: isolate; place-items: center; overflow: hidden;
+    flex: 1; background: radial-gradient(#9d390a30 1px, transparent 1px) 0 0 / 16px 16px, #ff601f;
+  }
+  .mail-art::before, .mail-art::after { content: ""; position: absolute; inset: 0; z-index: -1; }
+  .mail-art::before {
+    background: #ffb37d45;
+    clip-path: polygon(0 0, 100% 0, 50% 56%);
+  }
+  .mail-art::after {
+    background: #8c310d55;
+    clip-path: polygon(0 0,50% 55.8%,100% 0,100% .3%,55.5% 50%,100% 100%,99.6% 100%,55.3% 50.2%,50% 56.1%,44.7% 50.2%,.4% 100%,0 100%,44.5% 50%,0 .3%);
+  }
+  .mail-seal { position: relative; width: min(36%, 30dvh, 260px); container-type: inline-size; }
+  .mail-stamp {
+    aspect-ratio: .88; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: #faf8f1; color: #191814; transform: rotate(-9deg);
+    mask: radial-gradient(circle at 50% 0, transparent 1.4cqw, black 1.65cqw) 0 0/5% 100%,
+          radial-gradient(circle at 50% 100%, transparent 1.4cqw, black 1.65cqw) 0 0/5% 100%,
+          radial-gradient(circle at 0 50%, transparent 1.4cqw, black 1.65cqw) 0 0/100% 4.545%,
+          radial-gradient(circle at 100% 50%, transparent 1.4cqw, black 1.65cqw) 0 0/100% 4.545%;
+    mask-composite: intersect;
+  }
+  .mail-stamp::before { content: ""; position: absolute; inset: 7%; border: 1px solid; }
+  .mail-stamp span { font: 600 6cqw var(--font-mono); letter-spacing: .18em; text-transform: uppercase; }
+  .mail-stamp img { width: 68%; margin: 7% 0 3%; }
+  .mail-stamp strong { font-size: 13cqw; letter-spacing: -.06em; }
+  .mail-cancel {
+    position: absolute; width: 145%; max-width: none; left: 24%; bottom: -15%; transform: rotate(-16deg);
+    transform-origin: 77% 50%; animation: postmark .32s .25s var(--ease) backwards;
+  }
+  @keyframes postmark { from { opacity: 0; transform: rotate(-21deg) scale(1.65); } }
 }

@@ -88,7 +88,7 @@ export function SendTestPopover({ broadcastId, contacts, beforeSend, onSent, dis
               <li key={i} className="py-2 flex items-center gap-2 text-[12.5px] min-w-0">
                 {"id" in r ? (
                   <>
-                    <Check size={13} weight="bold" className="text-accent flex-none" />
+                    <Check size={13} weight="bold" className="text-ok flex-none" />
                     <span className="truncate text-fg-2">{r.to}</span>
                     <span className="flex-1" />
                     <a href={href(`/emails/${r.id}`)} className="link-muted inline-flex items-center gap-1 flex-none">email <span className="mono">{r.id.slice(0, 4)}…</span><ArrowRight size={11} /></a>

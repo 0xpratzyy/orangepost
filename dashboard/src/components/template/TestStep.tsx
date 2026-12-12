@@ -103,7 +103,7 @@ export function TestStep({ vars, errors, undeclared, onVars, text, onText, testV
           </div>
         )}
         {aux === "text" && (
-          <Field label="Plain-text version" optional hint="Leave empty and Outbox generates it from the HTML.">
+          <Field label="Plain-text version" optional hint="Leave empty and Orangepost generates it from the HTML.">
             <Textarea mono value={text} onChange={(e) => onText(e.target.value)} className="!min-h-[96px] !text-[12.5px]" placeholder={"Hi {{{contact.first_name|there}}},\nYour order {{{ORDER_ID}}} has shipped."} />
           </Field>
         )}

@@ -68,7 +68,7 @@ export default function Suppressions() {
     setBusy(false);
     const failed = res.filter((r) => r.status === "rejected");
     if (failed.length) toast.error("Some removals failed", { body: String((failed[0] as PromiseRejectedResult).reason?.message ?? "") });
-    else toast.success(<>Removed <Num>{fmtInt(rs.length)}</Num> {rs.length === 1 ? "address" : "addresses"}. Outbox will send to {rs.length === 1 ? "it" : "them"} again.</>);
+    else toast.success(<>Removed <Num>{fmtInt(rs.length)}</Num> {rs.length === 1 ? "address" : "addresses"}. Orangepost will send to {rs.length === 1 ? "it" : "them"} again.</>);
     setRemoving(null);
     setSelected(new Set());
     reload();
@@ -115,7 +115,7 @@ export default function Suppressions() {
       <PageHeader
         title="Suppressions"
         back={{ to: "/audience", label: "Audience" }}
-        sub="Addresses Outbox will not send to. Hard bounces and complaints are added automatically."
+        sub="Addresses Orangepost will not send to. Hard bounces and complaints are added automatically."
         actions={
           <>
             <ApiButton title="Suppressions API" calls={[
@@ -201,7 +201,7 @@ export default function Suppressions() {
         <Modal
           open={!!removing} onClose={() => setRemoving(null)}
           title={removing?.length === 1 ? "Remove this suppression?" : <>Remove <Num>{fmtInt(removing?.length ?? 0)}</Num> suppressions?</>}
-          sub="Outbox will send to these addresses again. A hard bounce re-adds them automatically."
+          sub="Orangepost will send to these addresses again. A hard bounce re-adds them automatically."
           footer={<><Button variant="ghost" kbd="Esc" onClick={() => setRemoving(null)}>Cancel</Button><Button variant="danger-solid" busy={busy} onClick={() => removing && void removeRows(removing)}>Remove</Button></>}
         >
           {removing && removing.length <= 5 && <ul className="grid gap-1">{removing.map((r) => <li key={r.email} className="text-[13px] text-fg-2 truncate">{r.email}</li>)}</ul>}

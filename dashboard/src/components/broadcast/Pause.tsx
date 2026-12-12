@@ -88,7 +88,7 @@ export function PauseCallout({ b, actions, health }: { b: Broadcast; actions: Re
     <Callout tone={tone} title={title} actions={actions}>
       {body && <div>{body}</div>}
       <div className={body ? "mt-1 text-muted" : "text-muted"}>
-        Outbox never resumes on its own.{cancelOn && <> If left paused, it is canceled on <Num>{cancelOn}</Num>.</>}
+        Orangepost never resumes on its own.{cancelOn && <> If left paused, it is canceled on <Num>{cancelOn}</Num>.</>}
       </div>
     </Callout>
   );

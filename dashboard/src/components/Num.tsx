@@ -83,7 +83,7 @@ export function Delta({ value, good, suffix = "", className = "" }: { value: num
   if (value == null || !Number.isFinite(value)) return null;
   const up = value > 0;
   const flat = value === 0;
-  const tone = flat ? "var(--faint)" : (good ?? up) ? "var(--accent)" : "var(--danger)";
+  const tone = flat ? "var(--faint)" : (good ?? up) ? "var(--ok)" : "var(--danger)";
   const I = up ? ArrowUp : ArrowDown;
   return (
     <span className={`mono inline-flex items-center gap-[3px] text-[12px] ${className}`} style={{ color: tone }}>

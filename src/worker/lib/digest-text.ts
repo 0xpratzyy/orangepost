@@ -15,7 +15,7 @@ export interface DigestStats {
 
 export function buildDigest(s: DigestStats, link?: string | null): { subject: string; text: string } {
   const lines = [
-    `Outbox digest for ${s.day} (UTC)`,
+    `Orangepost digest for ${s.day} (UTC)`,
     "",
     `Sent ${s.sent}`,
     `Delivered ${s.delivered}`,
@@ -32,5 +32,5 @@ export function buildDigest(s: DigestStats, link?: string | null): { subject: st
   if (link) lines.push("", link);
   lines.push("", "Turn this digest off in Settings.");
   const flag = s.complained || s.failed || s.paused ? " (needs a look)" : "";
-  return { subject: `Outbox digest: ${s.sent} sent on ${s.day}${flag}`, text: lines.join("\n") };
+  return { subject: `Orangepost digest: ${s.sent} sent on ${s.day}${flag}`, text: lines.join("\n") };
 }

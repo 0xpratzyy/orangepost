@@ -79,7 +79,7 @@ export function ReceivedList() {
             title="No received email yet"
             description={
               <>
-                <p>Outbox stores mail that Cloudflare Email Routing hands to this Worker, and fires an email.received webhook for each message.</p>
+                <p>Orangepost stores mail that Cloudflare Email Routing hands to this Worker, and fires an email.received webhook for each message.</p>
                 <ol className="grid gap-1 mt-3 list-decimal pl-5">{ROUTE_STEPS.map((x) => <li key={x}>{x}</li>)}</ol>
                 <p className="text-[12px] text-faint mt-3">Attachment contents are not stored, only their names, types and sizes.</p>
               </>
@@ -153,7 +153,7 @@ function Files({ e }: { e: ReceivedEmail }) {
           </li>
         ))}
       </ul>
-      <p className="text-[12px] text-faint mt-3">Outbox keeps names, types and sizes. The attachment bytes are not stored.</p>
+      <p className="text-[12px] text-faint mt-3">Orangepost keeps names, types and sizes. The attachment bytes are not stored.</p>
     </div>
   );
 }

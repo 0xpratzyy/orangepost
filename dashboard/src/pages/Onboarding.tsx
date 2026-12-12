@@ -10,6 +10,7 @@ import {
 } from "../ui";
 import { TestEmailForm } from "../components/TestEmailForm";
 import { sdkTabs } from "./Setup";
+import mascot from "../../../site/assets/mascot-sm.png";
 
 /*
  * Full-screen welcome flow (#/welcome?step=sender). Runs once after first sign-in, and again from Setup or ⌘K.
@@ -148,11 +149,8 @@ function WelcomeScene() {
           {bars.map((h, i) => <span key={i} className="flex-1 rounded-[2px]" style={{ height: `${h}%`, background: i === bars.length - 1 ? "var(--accent)" : "var(--ghost)" }} />)}
         </div>
       </div>
-      <div className="ob-card ob-card-ghost absolute right-[-4%] top-6 w-[46%] p-4 rotate-[6deg] ob-in" style={at(1)}>
-        <span className="ob-line w-[70%]" />
-        <span className="ob-line w-[90%] mt-2" />
-        <span className="ob-line w-[55%] mt-2" />
-        <span className="block h-[22px] w-[84px] rounded-[6px] mt-4" style={{ background: "var(--accent-soft)" }} />
+      <div className="absolute right-[6%] top-3 w-[36%] ob-in" style={at(1)}>
+        <img className="w-full h-auto ob-float-2" src={mascot} width="160" height="104" alt="" />
       </div>
 
       <div className="ob-card relative mx-auto w-[88%] mt-20 p-4 ob-in ob-float" style={at(2)}>
@@ -161,8 +159,8 @@ function WelcomeScene() {
           <span className="ml-auto text-[11px] text-faint">Resend SDK</span>
         </div>
         <div className="mono text-[12.5px] leading-[22px] mt-3 text-fg-2">
-          <div><span className="text-faint">from:</span> "hello@lumen.studio"</div>
-          <div><span className="text-faint">to:</span> "maya@ridgeline.co"</div>
+          <div><span className="text-faint">from:</span> "hello@mail.example.com"</div>
+          <div><span className="text-faint">to:</span> "maya@example.net"</div>
           <div><span className="text-faint">subject:</span> "Your invite is ready"</div>
         </div>
         <div className="flex items-center gap-2 mt-4">
@@ -347,8 +345,8 @@ function KeyScene({ origin, made, have }: { origin: string; made: MadeKey | null
         <div className="mono text-[12px] leading-[22px] p-4 text-fg-2 overflow-hidden">
           <div className="truncate"><span className="text-faint">$</span> curl {origin}/emails \</div>
           <div className="truncate pl-4">-H <span className="text-faint">"</span>Authorization: Bearer <span className={made ? "text-accent" : "text-muted"}>{token}</span><span className="text-faint">"</span> \</div>
-          <div className="truncate pl-4">-d <span className="text-faint">'</span>{`{"from":"hello@lumen.studio",`}</div>
-          <div className="truncate pl-8">{`"to":"maya@ridgeline.co",`}</div>
+          <div className="truncate pl-4">-d <span className="text-faint">'</span>{`{"from":"hello@mail.example.com",`}</div>
+          <div className="truncate pl-8">{`"to":"maya@example.net",`}</div>
           <div className="truncate pl-8">{`"subject":"Hi"}`}<span className="text-faint">'</span></div>
         </div>
       </div>
@@ -376,7 +374,7 @@ function DoneScene({ recap, host }: { recap: { label: string; ok: boolean; detai
             <Check size={22} weight="bold" />
           </span>
           <div className="min-w-0">
-            <div className="text-[15px] font-semibold text-fg">Outbox is live</div>
+            <div className="text-[15px] font-semibold text-fg">Orangepost is live</div>
             <div className="mono text-[12px] text-muted truncate">{host}</div>
           </div>
         </div>
@@ -405,8 +403,8 @@ function Welcome({ setup, next }: { setup: ReturnType<typeof useApi<SetupStatus>
   ];
   return (
     <Slide scene={<WelcomeScene />}>
-      <Head title="Email on your own Cloudflare.">
-        A Resend-compatible email API that runs on your Cloudflare account. Five short steps and it is ready to send.
+      <Head title="Your email. Your infrastructure.">
+        Connect your domain, test delivery and create an API key for your app. Everything runs on your Cloudflare account.
       </Head>
       <div className="mt-7">
         {setup.err && !setup.data ? (
@@ -579,7 +577,7 @@ function KeyStep({ setup, made, setMade, origin, back, next }: {
   return (
     <Slide scene={<KeyScene origin={origin} made={made} have={!!have?.ok} />}>
       <Head title="Plug in your app.">
-        Outbox speaks Resend's API. Create a key, point the SDK here, and keep your code.
+        Orangepost speaks Resend's API. Create a key, point the SDK here, and keep your code.
       </Head>
 
       <div className="mt-7">

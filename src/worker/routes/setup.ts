@@ -52,11 +52,11 @@ async function testDomain(env: AppEnv["Bindings"]): Promise<string | null> {
   }
 }
 
-/** `Sender <hello@domain>`: the sender name from Settings (else "Outbox") on the test domain. Null when no domain is known. */
+/** `Sender <hello@domain>`: the sender name from Settings (else "Orangepost") on the test domain. Null when no domain is known. */
 async function defaultTestFrom(env: AppEnv["Bindings"], settings?: Awaited<ReturnType<typeof loadSettings>>): Promise<string | null> {
   const d = await testDomain(env);
   if (!d) return null;
-  const name = ((settings ?? (await loadSettings(env))).sender_name ?? "").replace(/["<>\r\n]/g, "").trim() || "Outbox";
+  const name = ((settings ?? (await loadSettings(env))).sender_name ?? "").replace(/["<>\r\n]/g, "").trim() || "Orangepost";
   return `${name} <hello@${d}>`;
 }
 
@@ -182,7 +182,7 @@ setup.get("/", async (c) => {
     ok: !!alertTo,
     detail: alertTo
       ? `Pause and hard-stop alerts go to ${alertTo}.`
-      : "Optional, recommended before a broadcast: Outbox emails you when a send pauses itself.",
+      : "Optional, recommended before a broadcast: Orangepost emails you when a send pauses itself.",
     ...(alertTo ? {} : { action: { label: "Settings", href: "#/settings" } }),
   });
 
@@ -210,13 +210,13 @@ setup.post("/test-email", async (c) => {
   let from = typeof body.from === "string" ? body.from.trim() : "";
   if (!from) {
     const def = await defaultTestFrom(c.env);
-    if (!def) throw new ApiError(422, "validation_error", "No sending domain known yet. Enter a From address on your onboarded domain, for example Outbox <hello@yourdomain.com>.");
+    if (!def) throw new ApiError(422, "validation_error", "No sending domain known yet. Enter a From address on your onboarded domain, for example Orangepost <hello@yourdomain.com>.");
     from = def;
   }
-  const html = `<!doctype html><html><body style="margin:0;background:#f6f6f7;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#18181b"><div style="max-width:480px;margin:40px auto;padding:32px;background:#ffffff;border-radius:16px"><h1 style="margin:0 0 12px;font-size:22px">Outbox is working</h1><p style="margin:0 0 12px;line-height:1.6;color:#52525b">This test email was sent through your own Outbox deployment on Cloudflare Email Service.</p><p style="margin:0;line-height:1.6;color:#52525b">Next, create an API key and point your app or the Resend SDK at this deployment.</p></div></body></html>`;
+  const html = `<!doctype html><html><body style="margin:0;background:#f6f6f7;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#18181b"><div style="max-width:480px;margin:40px auto;padding:32px;background:#ffffff;border-radius:16px"><h1 style="margin:0 0 12px;font-size:22px">Orangepost is working</h1><p style="margin:0 0 12px;line-height:1.6;color:#52525b">This test email was sent through your own Orangepost deployment on Cloudflare Email Service.</p><p style="margin:0;line-height:1.6;color:#52525b">Next, create an API key and point your app or the Resend SDK at this deployment.</p></div></body></html>`;
   const result = await createEmail(
     c.env,
-    { from, to, subject: "Outbox is working", html, text: "Outbox is working. This test email was sent through your own Outbox deployment." },
+    { from, to, subject: "Orangepost is working", html, text: "Orangepost is working. This test email was sent through your own Orangepost deployment." },
     { apiKeyId: c.get("auth").apiKeyId, baseUrl: await getPublicUrl(c.env) },
   );
   return c.json(result);

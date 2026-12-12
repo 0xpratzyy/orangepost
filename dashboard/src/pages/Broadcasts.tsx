@@ -191,7 +191,7 @@ export default function Broadcasts() {
         empty={
           <Empty
             title="No broadcasts yet"
-            description="Write one email, pick a segment, and Outbox ramps the volume so a new domain stays out of spam."
+            description="Write one email, pick a segment, and Orangepost ramps the volume so a new domain stays out of spam."
             action={noContacts
               ? <Button variant="primary" icon={<UploadSimple size={14} />} to="/audience/import">Import contacts</Button>
               : <Button variant="primary" icon={<Plus size={14} weight="bold" />} to="/broadcasts/new">New broadcast</Button>}

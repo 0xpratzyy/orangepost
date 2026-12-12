@@ -327,7 +327,7 @@ export async function getQueueId(cf: CfClient, accountId: string, queueName: str
     throw mapPermissionError(e, PERMISSIONS.queues);
   }
   const hit = queues.find((q) => q.queue_name === queueName) ?? queues[0];
-  if (!hit) throw new CfApiError(`The queue "${queueName}" doesn't exist on this account. Deploy Outbox first (npm run deploy), which creates it.`, 404, null);
+  if (!hit) throw new CfApiError(`The queue "${queueName}" doesn't exist on this account. Deploy Orangepost first (npm run deploy), which creates it.`, 404, null);
   return hit.queue_id;
 }
 

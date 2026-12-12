@@ -390,8 +390,8 @@ function Editor({ t, reload }: { t: Template; reload: () => void }) {
                 {visualDoc && (
                   <p className="text-[12px] flex items-start gap-2">
                     {hasUnsubTag
-                      ? <><CheckCircle size={13} weight="bold" className="text-accent mt-[2px] flex-none" /><span className="text-muted">Unsubscribe link found. Broadcasts add the one-click header on send.</span></>
-                      : <><span className="text-muted flex-1">No unsubscribe link. Fine for receipts; a broadcast using this template gets Outbox's footer appended.</span><button type="button" className="text-fg hover:text-accent transition-colors flex-none" onClick={addFooter}>Add footer</button></>}
+                      ? <><CheckCircle size={13} weight="bold" className="text-ok mt-[2px] flex-none" /><span className="text-muted">Unsubscribe link found. Broadcasts add the one-click header on send.</span></>
+                      : <><span className="text-muted flex-1">No unsubscribe link. Fine for receipts; a broadcast using this template gets Orangepost's footer appended.</span><button type="button" className="text-fg hover:text-accent transition-colors flex-none" onClick={addFooter}>Add footer</button></>}
                   </p>
                 )}
                 {visualDoc && d.vars.some((v) => v.key) && (

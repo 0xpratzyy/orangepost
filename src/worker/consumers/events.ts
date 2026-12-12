@@ -64,7 +64,7 @@ export async function handleEmailEventBatch(batch: MessageBatch<CfEmailEvent>, e
       }
       const email = await env.DB.prepare("SELECT * FROM emails WHERE message_id = ?").bind(ev.payload.messageId).first<EmailRow>();
       if (!email) {
-        // Sent outside Outbox, or the send row isn't committed yet: retry a few times, then drop.
+        // Sent outside Orangepost, or the send row isn't committed yet: retry a few times, then drop.
         if (msg.attempts < 3) msg.retry({ delaySeconds: 30 });
         else msg.ack();
         continue;

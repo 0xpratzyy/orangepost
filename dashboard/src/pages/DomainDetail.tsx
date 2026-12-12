@@ -348,7 +348,7 @@ function WarmupPlan({ w, domainId, onSaved }: { w: DomainWarmup; domainId: strin
       </div>
       <Modal
         open={ending} onClose={() => setEnding(false)} title="End warmup?"
-        sub="Outbox stops capping this domain's daily volume. Broadcast ramps still apply."
+        sub="Orangepost stops capping this domain's daily volume. Broadcast ramps still apply."
         footer={<><Button variant="ghost" kbd="Esc" onClick={() => setEnding(false)}>Cancel</Button><Button variant="danger-solid" busy={end.busy} onClick={() => end.run()}>End warmup</Button></>}
       >
         <p className="text-[13px] text-fg-2 leading-[1.55]">
@@ -418,7 +418,7 @@ export function DomainDetail({ id }: { id: string; name?: string }) {
       toast.error("Couldn't save tracking", { body: (e as Error).message });
     } finally { setTrackBusy(null); }
   };
-  const remove = useAction(() => domainsApi.remove(domainId), { success: "Domain removed from Outbox", onSuccess: () => navigate("/domains") });
+  const remove = useAction(() => domainsApi.remove(domainId), { success: "Domain removed from Orangepost", onSuccess: () => navigate("/domains") });
   const { copy } = useCopy();
 
   const warmDays = useMemo(() => (warm.data ? buildWarmDays(warm.data, Number(span)) : []), [warm.data, span]);
@@ -561,7 +561,7 @@ export function DomainDetail({ id }: { id: string; name?: string }) {
       </Section>}
 
       {/* ---------- Reputation ---------- */}
-      {tab === "reputation" && <Section title="Reputation" sub="Health ladder for this domain. Outbox enforces its own thresholds, not Resend's account limits.">
+      {tab === "reputation" && <Section title="Reputation" sub="Health ladder for this domain. Orangepost enforces its own thresholds, not Resend's account limits.">
         <div className="grid grid-cols-[minmax(0,1fr)] gap-x-10 gap-y-8 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] items-start">
           {health.loading && !outbox ? (
             <div><Skeleton h={8} /><Skeleton w="70%" h={11} className="mt-3" /><Skeleton w="50%" h={11} className="mt-2" /></div>
@@ -633,7 +633,7 @@ export function DomainDetail({ id }: { id: string; name?: string }) {
       <TypedConfirm
         open={removing} onClose={() => setRemoving(false)} onConfirm={() => remove.run()} busy={remove.busy}
         phrase={`REMOVE ${name}`} title="Stop tracking this domain?" confirmLabel="Stop tracking"
-        body={<>This deletes the warmup ledger and usage history for {name}. The domain stays onboarded in Cloudflare, and Outbox registers it again on its next send.</>}
+        body={<>This deletes the warmup ledger and usage history for {name}. The domain stays onboarded in Cloudflare, and Orangepost registers it again on its next send.</>}
       />
     </div>
   );

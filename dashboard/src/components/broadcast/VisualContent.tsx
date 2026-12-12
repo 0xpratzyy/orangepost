@@ -131,7 +131,7 @@ function VisualEmpty({ html, readOnly, noun, onStart }: { html: string; readOnly
         open={ask !== null} onClose={() => setAsk(null)}
         title={ask === "import" ? "Convert this HTML to blocks?" : "Replace the HTML with a blank page?"}
         sub={ask === "import"
-          ? "Outbox imports text, headings, lists, links, images, buttons and dividers. Anything else becomes an HTML block, and spacing may shift."
+          ? "Orangepost imports text, headings, lists, links, images, buttons and dividers. Anything else becomes an HTML block, and spacing may shift."
           : "The current HTML is removed and the canvas starts empty. Undo won't bring it back."}
         footer={<>
           <Button variant="ghost" onClick={() => setAsk(null)}>Cancel</Button>

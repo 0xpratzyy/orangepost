@@ -13,7 +13,7 @@ import {
 } from "../ui";
 
 /* Email detail (DESIGN_SPEC §5.3): back link, tile + recipient + status chip, flat MetaGrid,
-   suppression / failure / schedule callouts, DeliveryTrace (Outbox → Cloudflare → recipient),
+   suppression / failure / schedule callouts, DeliveryTrace (Orangepost → Cloudflare → recipient),
    then pill tabs Preview · Plain text · HTML · Insights · Headers · Events. */
 
 const asList = (v?: string[] | string | null): string[] => (Array.isArray(v) ? v : v ? [v] : []);
@@ -294,7 +294,7 @@ function buildHops(e: Email, events: EmailEvent[]): Hop[] {
   const provider = events.map((x) => x.data?.provider ?? x.data?.delivery?.provider).find(Boolean) as string | undefined;
   const domain = e.to[0]?.split("@")[1];
   return [
-    { id: "outbox", name: "Outbox", sub: "API · queue · cron", nodes: outbox },
+    { id: "outbox", name: "Orangepost", sub: "API · queue · cron", nodes: outbox },
     { id: "cf", name: "Cloudflare Email Service", sub: e.message_id ? <span className="mono">{midTrunc(e.message_id, 10, 6)}</span> : "send binding", nodes: cf },
     { id: "rcpt", name: "Recipient server", sub: provider ? <span className="mono">{provider}</span> : domain ? <span>{domain}</span> : undefined, nodes: rcpt },
   ];
@@ -417,7 +417,7 @@ function ContentTabs({ e, events, tab, setTab }: { e: Email; events: ApiState<{ 
         {cur === "preview" && <Preview e={e} />}
         {cur === "text" && (e.text
           ? <CodeBlock code={e.text} wrap title="text/plain" maxHeight={560} />
-          : <p className="text-[13px] text-faint py-4">No text part. Outbox generates one from HTML when sending.</p>)}
+          : <p className="text-[13px] text-faint py-4">No text part. Orangepost generates one from HTML when sending.</p>)}
         {cur === "html" && (e.html
           ? <CodeBlock code={e.html} lang="html" wrap title={<>text/html · <Num>{bytes(new Blob([e.html]).size)}</Num></>} maxHeight={560} />
           : <p className="text-[13px] text-faint py-4">No HTML part. This email was sent as plain text.</p>)}
@@ -518,7 +518,7 @@ export function lintEmail(e: Email): LintRule[] {
 
   rules.push(e.text?.trim()
     ? { id: "text", ok: true, title: "Has a plain-text part", detail: "Multipart messages render everywhere and score better with spam filters." }
-    : { id: "text", ok: false, title: "No plain-text part", detail: "Some clients and filters prefer multipart mail. Outbox generates text from HTML on new sends; pass text yourself to control it." });
+    : { id: "text", ok: false, title: "No plain-text part", detail: "Some clients and filters prefer multipart mail. Orangepost generates text from HTML on new sends; pass text yourself to control it." });
 
   if (html) {
     rules.push(size > 102 * 1024
@@ -560,8 +560,8 @@ export function lintEmail(e: Email): LintRule[] {
   if (e.broadcast_id) {
     const unsub = /unsubscribe|\{\{\{?\s*RESEND_UNSUBSCRIBE_URL|\/u\//i.test(html + (e.text ?? ""));
     rules.push(unsub
-      ? { id: "unsub", ok: true, title: "Has an unsubscribe link", detail: "Required for bulk mail by Gmail and Yahoo, alongside the List-Unsubscribe header Outbox adds." }
-      : { id: "unsub", ok: false, title: "No unsubscribe link in the body", detail: "Bulk senders must offer one-click unsubscribe. Add {{{RESEND_UNSUBSCRIBE_URL}}} or let Outbox append its footer." });
+      ? { id: "unsub", ok: true, title: "Has an unsubscribe link", detail: "Required for bulk mail by Gmail and Yahoo, alongside the List-Unsubscribe header Orangepost adds." }
+      : { id: "unsub", ok: false, title: "No unsubscribe link in the body", detail: "Bulk senders must offer one-click unsubscribe. Add {{{RESEND_UNSUBSCRIBE_URL}}} or let Orangepost append its footer." });
   }
   return rules;
 }
@@ -588,7 +588,7 @@ function RuleGroup({ title, rules }: { title: ReactNode; rules: LintRule[] }) {
           return (
             <li key={r.id} className="border-b border-line">
               <button type="button" className="w-full flex items-center gap-3 h-[40px] text-left hover:bg-hover transition-colors px-1" aria-expanded={on} onClick={() => setOpen(on ? null : r.id)}>
-                {r.ok ? <Check size={13} weight="bold" className="text-accent flex-none" /> : <Warning size={13} weight="bold" className="text-warn flex-none" />}
+                {r.ok ? <Check size={13} weight="bold" className="text-ok flex-none" /> : <Warning size={13} weight="bold" className="text-warn flex-none" />}
                 <span className="text-[13px] flex-1 min-w-0 truncate">{r.title}</span>
                 <span className="text-[12px] text-faint flex-none">{on ? "Hide" : "Why"}</span>
               </button>
@@ -619,7 +619,7 @@ function Headers({ e }: { e: Email }) {
   ];
   return (
     <div className="max-w-[900px]">
-      <p className="text-[12px] text-muted mb-3">Headers Outbox recorded for this message. The raw MIME is not stored.</p>
+      <p className="text-[12px] text-muted mb-3">Headers Orangepost recorded for this message. The raw MIME is not stored.</p>
       <dl className="border-t border-line">
         {rows.map(([k, v]) => (
           <div key={k} className="grid grid-cols-1 sm:grid-cols-[200px_minmax(0,1fr)] gap-x-4 py-[9px] border-b border-line group">

@@ -215,6 +215,8 @@ function Shell() {
   useOnboardingRedirect();
 
   useEffect(() => {
+    const title = active === "welcome" ? "Welcome" : NAV.find(item => item.key === active)?.label;
+    document.title = title ? `${title} · Orangepost` : "Orangepost";
     pane.current?.scrollTo({ top: 0 });
     window.scrollTo({ top: 0 });
     setSheet(false);
@@ -235,7 +237,7 @@ function Shell() {
           aria-label="Sidebar"
         >
           <div className={`flex items-center mb-3 ${rail ? "flex-col gap-2" : "justify-between h-[36px]"}`}>
-            <a href={href("/")} className="min-w-0 px-[2px]" aria-label="Outbox overview">{rail ? <BrandTile /> : <BrandMark />}</a>
+            <a href={href("/")} className="min-w-0 px-[2px]" aria-label="Orangepost overview">{rail ? <BrandTile /> : <BrandMark />}</a>
             <button type="button" onClick={toggleRail} className="icon-btn" aria-label={rail ? "Expand sidebar" : "Collapse sidebar"} title={rail ? "Expand sidebar" : "Collapse sidebar"}>
               <CaretDoubleLeft size={14} style={{ transform: rail ? "rotate(180deg)" : "none", transition: "transform var(--t-base) var(--ease)" }} />
             </button>
@@ -245,7 +247,7 @@ function Shell() {
 
         <div ref={pane} className="pane flex-1 min-w-0 flex flex-col">
           {!focus && <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-[var(--gut)] h-[52px] border-b border-line bg-side">
-            <a href={href("/")} aria-label="Outbox overview"><BrandMark /></a>
+            <a href={href("/")} aria-label="Orangepost overview"><BrandMark /></a>
             <div className="flex items-center gap-1">
               <button type="button" onClick={() => setPalette(true)} className="btn btn-ghost btn-icon" aria-label="Search"><MagnifyingGlass size={17} /></button>
               <button type="button" onClick={() => setSheet(true)} className="btn btn-ghost btn-icon" aria-label="Open menu"><ListIcon size={17} /></button>

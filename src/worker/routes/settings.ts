@@ -370,19 +370,19 @@ settingsRoute.post("/test-alert", async (c) => {
     const row = await c.env.DB.prepare("SELECT from_addr FROM emails WHERE sent_at IS NOT NULL ORDER BY created_at DESC LIMIT 1").first<{ from_addr: string }>();
     const domain = row ? /@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/.exec(row.from_addr)?.[1] : null;
     if (!domain) throw new ApiError(422, "validation_error", "No sending domain known yet. Pass a From address on your onboarded domain.");
-    from = `Outbox <alerts@${domain}>`;
+    from = `Orangepost <alerts@${domain}>`;
   }
   const link = view.public_url ? `${view.public_url.replace(/\/$/, "")}/#/settings` : null;
   const html =
     `<!doctype html><html><body style="margin:0;background:#f6f6f7;font-family:-apple-system,Segoe UI,Helvetica,Arial,sans-serif;color:#18181b">` +
     `<div style="max-width:480px;margin:40px auto;padding:32px;background:#ffffff;border-radius:12px">` +
     `<h1 style="margin:0 0 12px;font-size:18px">Test alert</h1>` +
-    `<p style="margin:0 0 12px;line-height:1.6;color:#52525b">Pause and hard-stop alerts from your Outbox broadcasts will arrive at this address.</p>` +
+    `<p style="margin:0 0 12px;line-height:1.6;color:#52525b">Pause and hard-stop alerts from your Orangepost broadcasts will arrive at this address.</p>` +
     (link ? `<p style="margin:0;line-height:1.6"><a href="${link}" style="color:#18181b">Open Settings</a></p>` : "") +
     `</div></body></html>`;
   const result = await createEmail(
     c.env,
-    { from, to, subject: "Outbox test alert", html, text: `Test alert\n\nPause and hard-stop alerts from your Outbox broadcasts will arrive at this address.${link ? `\n\n${link}` : ""}`, tags: [{ name: "outbox_alert", value: "test" }] },
+    { from, to, subject: "Orangepost test alert", html, text: `Test alert\n\nPause and hard-stop alerts from your Orangepost broadcasts will arrive at this address.${link ? `\n\n${link}` : ""}`, tags: [{ name: "outbox_alert", value: "test" }] },
     { apiKeyId: c.get("auth")?.apiKeyId ?? null, baseUrl: view.public_url, system: true },
   );
   return c.json({ ...result, to });

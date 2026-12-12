@@ -24,7 +24,7 @@ export function firstEmailCurl(base: string) {
   -d '{
     "from": "Acme <hello@yourdomain.com>",
     "to": ["you@example.com"],
-    "subject": "Hello from Outbox",
+    "subject": "Hello from Orangepost",
     "html": "<p>It works.</p>"
   }'`;
 }
@@ -130,7 +130,7 @@ function SentEmails() {
   const requests: ApiRequest[] = [
     { method: "GET", path: emailsApi.listPath({ ...params, after: pg.after }), label: "This list" },
     { method: "GET", path: statsApi.path({ days: rangeDays }), label: "Tab counts" },
-    { method: "POST", path: "/emails", label: "Send", body: { from: "Acme <hello@yourdomain.com>", to: ["you@example.com"], subject: "Hello from Outbox", html: "<p>It works.</p>" } },
+    { method: "POST", path: "/emails", label: "Send", body: { from: "Acme <hello@yourdomain.com>", to: ["you@example.com"], subject: "Hello from Orangepost", html: "<p>It works.</p>" } },
   ];
 
   const cancel = useAction(async (ids: string[]) => { await Promise.all(ids.map((id) => emailsApi.cancel(id))); return ids.length; }, {
@@ -286,7 +286,7 @@ export function SendTestModal({ open, onClose, onSent }: { open: boolean; onClos
 
   const send = useAction(async () => {
     if (custom) {
-      return emailsApi.send({ from: from.trim(), to: to.trim(), subject: subject.trim() || "Test from Outbox", text: body || "Test from Outbox.", html: body ? `<p>${body.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!).replace(/\n/g, "<br>")}</p>` : undefined });
+      return emailsApi.send({ from: from.trim(), to: to.trim(), subject: subject.trim() || "Test from Orangepost", text: body || "Test from Orangepost.", html: body ? `<p>${body.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!).replace(/\n/g, "<br>")}</p>` : undefined });
     }
     return statsApi.testEmail({ to: to.trim(), from: from.trim() || undefined });
   }, {
@@ -304,7 +304,7 @@ export function SendTestModal({ open, onClose, onSent }: { open: boolean; onClos
   return (
     <Modal
       open={open} onClose={onClose} title="Send a test email"
-      sub={custom ? "Sends your message through POST /emails." : "Sends the standard “Outbox is working” message from your first known domain."}
+      sub={custom ? "Sends your message through POST /emails." : "Sends the standard “Orangepost is working” message from your first known domain."}
       footer={
         <>
           <Button variant="ghost" kbd="Esc" onClick={onClose}>Cancel</Button>
@@ -329,7 +329,7 @@ export function SendTestModal({ open, onClose, onSent }: { open: boolean; onClos
         {custom && (
           <div className="flex flex-col gap-4 pop-in">
             <Field label="Subject" htmlFor="test-subject">
-              <Input id="test-subject" placeholder="Test from Outbox" value={subject} onChange={(e) => setSubject(e.target.value)} />
+              <Input id="test-subject" placeholder="Test from Orangepost" value={subject} onChange={(e) => setSubject(e.target.value)} />
             </Field>
             <Field label="Message" htmlFor="test-body">
               <Textarea id="test-body" rows={4} placeholder="Plain text. Line breaks are kept." value={body} onChange={(e) => setBody(e.target.value)} />

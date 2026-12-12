@@ -312,7 +312,7 @@ export async function runPreflightFor(env: Env, b: BroadcastRow, opts: { publicU
     overridable: true,
     message: unsubTag
       ? "Unsubscribe link found · List-Unsubscribe one-click header added on send"
-      : "No unsubscribe link. Outbox will append a footer with one (and your postal address, if set in Settings).",
+      : "No unsubscribe link. Orangepost will append a footer with one (and your postal address, if set in Settings).",
     ...(unsubTag ? {} : { fix: { kind: "add_unsubscribe" as const, label: "Add unsubscribe link" } }),
   });
 
@@ -356,7 +356,7 @@ export async function runPreflightFor(env: Env, b: BroadcastRow, opts: { publicU
     id: "no_text_part",
     severity: sev(!!html && !b.text, "warning"),
     overridable: true,
-    message: !!html && !b.text ? "No text part. Outbox generates one from the HTML when sending." : "Text part set",
+    message: !!html && !b.text ? "No text part. Orangepost generates one from the HTML when sending." : "Text part set",
   });
 
   const bytes = new TextEncoder().encode(html).length;

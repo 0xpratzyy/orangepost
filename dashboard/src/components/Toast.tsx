@@ -38,7 +38,7 @@ function useToasts() {
 }
 
 const GLYPH = {
-  success: <CheckCircle size={14} weight="bold" style={{ color: "var(--accent)" }} />,
+  success: <CheckCircle size={14} weight="bold" style={{ color: "var(--ok)" }} />,
   danger: <XCircle size={14} weight="bold" style={{ color: "var(--danger)" }} />,
   warn: <Warning size={14} weight="bold" style={{ color: "var(--warn)" }} />,
   neutral: <Info size={14} weight="bold" style={{ color: "var(--muted)" }} />,

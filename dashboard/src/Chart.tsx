@@ -149,7 +149,7 @@ export function VolumeChart({ stats, days = 14, series, height = 200 }: { stats?
           const rest = Math.max(0, total(p) - del - b - c);
           const segs: { v: number; fill: string; op?: number }[] = [
             { v: rest, fill: "var(--st-sent)", op: 0.28 },
-            { v: del, fill: "var(--accent)", op: 0.85 },
+            { v: del, fill: "var(--chart-orange)", op: 0.85 },
             { v: b, fill: "var(--danger)" },
             { v: c, fill: `url(#${hatch})` },
           ];
@@ -178,7 +178,7 @@ export function VolumeChart({ stats, days = 14, series, height = 200 }: { stats?
           title={dayLabel(hp.day)} left={tipLeft} width={tipW}
           rows={[
             { color: "var(--st-sent)", label: "Sent", value: fmtInt(hp.sent) },
-            { color: "var(--accent)", label: "Delivered", value: fmtInt(hp.delivered) },
+            { color: "var(--chart-orange)", label: "Delivered", value: fmtInt(hp.delivered) },
             { color: "var(--danger)", label: "Bounced", value: fmtInt(hp.bounced) },
             { color: "var(--danger)", label: "Complained", value: fmtInt(hp.complained), hatch: true },
           ]}
@@ -191,7 +191,7 @@ export function VolumeChart({ stats, days = 14, series, height = 200 }: { stats?
 export function Legend({ items }: { items?: { label: string; color?: string; hatch?: boolean; opacity?: number }[] }) {
   const list = items ?? [
     { label: "Sent", color: "var(--st-sent)", opacity: 0.4 },
-    { label: "Delivered", color: "var(--accent)", opacity: 0.85 },
+    { label: "Delivered", color: "var(--chart-orange)", opacity: 0.85 },
     { label: "Bounced", color: "var(--danger)" },
     { label: "Complained", hatch: true },
   ];
@@ -508,7 +508,7 @@ export function RampChart({ projection, height = 180, headline, noun = "contacts
               { color: "var(--line-strong)", label: "Planned", value: fmtInt(hd.planned) },
               ...(hd.cap_domain != null ? [{ color: "var(--warn)", label: "Domain cap", value: fmtInt(hd.cap_domain) }] : []),
               ...(hd.sent != null ? [{ color: "var(--accent)", label: "Sent", value: fmtInt(hd.sent) }] : []),
-              ...(hd.delivered != null ? [{ color: "var(--accent)", label: "Delivered", value: fmtInt(hd.delivered) }] : []),
+              ...(hd.delivered != null ? [{ color: "var(--chart-orange)", label: "Delivered", value: fmtInt(hd.delivered) }] : []),
               ...(hd.bounced ? [{ color: "var(--danger)", label: "Bounced", value: fmtInt(hd.bounced) }] : []),
               ...(hd.complained ? [{ color: "var(--danger)", label: "Complained", value: fmtInt(hd.complained), hatch: true }] : []),
             ]}
@@ -536,7 +536,7 @@ RampChart.Skeleton = function RampChartSkeleton({ bars = 8, height = 180 }: { ba
 /* ---------- HealthLadder ---------- */
 
 const LADDER: { id: Exclude<HealthLevel, "quiet" | "insufficient">; label: string; tone: string; bounce: string; complaint: string }[] = [
-  { id: "healthy", label: "Healthy", tone: "var(--accent)", bounce: "<2%", complaint: "<0.05%" },
+  { id: "healthy", label: "Healthy", tone: "var(--ok)", bounce: "<2%", complaint: "<0.05%" },
   { id: "warning", label: "Warning", tone: "var(--warn)", bounce: "2–3%", complaint: "0.05–0.08%" },
   { id: "flagged", label: "Flagged", tone: "var(--warn)", bounce: "3–5%", complaint: "0.08–0.1%" },
   { id: "critical", label: "Critical", tone: "var(--danger)", bounce: "5–6%", complaint: "0.1–0.15%" },

@@ -376,7 +376,7 @@ function BroadcastStats({ b, ramp, empty }: { b: Broadcast; ramp?: RampProjectio
 /* ---------- ramp table ---------- */
 
 function RampTable({ days, terminal }: { days: RampDay[]; terminal?: boolean }) {
-  const result = (d: RampDay) => d.status === "done" ? <span className="text-accent">Passed</span>
+  const result = (d: RampDay) => d.status === "done" ? <span className="text-ok">Passed</span>
     : terminal ? <span className="text-faint">Skipped</span>
     : d.status === "paused" ? <span className="text-warn">Paused</span>
     : d.status === "today" ? <span className="text-fg">Running</span> : <span className="text-faint">Planned</span>;

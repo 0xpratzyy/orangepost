@@ -46,7 +46,7 @@ export function TestEmailForm({ onSent, focusOnParam, headless }: { onSent: () =
           <Input ref={toRef} type="email" autoComplete="off" placeholder="you@example.com" value={to} onChange={(e) => setTo(e.target.value)} invalid={!!to && !valid} />
         </Field>
         <Field label="From" optional hint={defaultFrom ? "Leave empty to send from the address shown." : "Defaults to hello@ your most recent sending domain."} error={send.field === "from" ? send.error : undefined}>
-          <Input autoComplete="off" placeholder={defaultFrom ?? "Outbox <hello@mail.example.com>"} value={from} onChange={(e) => setFrom(e.target.value)} />
+          <Input autoComplete="off" placeholder={defaultFrom ?? "Orangepost <hello@mail.example.com>"} value={from} onChange={(e) => setFrom(e.target.value)} />
         </Field>
         <div className="flex items-center gap-3">
           <Button type="submit" variant="primary" icon={<PaperPlaneTilt size={14} weight="bold" />} disabled={!valid} busy={send.busy}>Send test</Button>

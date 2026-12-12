@@ -1,6 +1,6 @@
 # Contributing
 
-Thanks for helping. Outbox is a Cloudflare Worker (Hono, D1, Queues) plus a React dashboard built with Vite.
+Thanks for helping. Orangepost is a Cloudflare Worker (Hono, D1, Queues) plus a React dashboard built with Vite.
 
 ## Setup
 
@@ -31,6 +31,12 @@ npm run typecheck    # Worker and dashboard
 ```
 
 Tests are `*.test.ts` files next to the code in `src/worker/lib/` and `dashboard/src/components/editor/`. Keep tested logic pure (no D1, no `Env`) and use `node:test` with `node:assert`. Before opening a PR, run `npm run typecheck`, `npm test` and `npx wrangler deploy --dry-run --outdir dist-worker`.
+
+## Website and artwork
+
+The static site lives in `site/`. Run `npx wrangler dev --config site/wrangler.jsonc` for a local preview. The site and dashboard have separate asset roots. Keep the envelope mark and browser icons in `site/assets/` and `dashboard/public/` in sync, including both root `favicon.ico` files.
+
+The README banner and social card use [editable artwork](docs/brand/README.md). Use example data for screenshots. Check the sidebar, address fields and message previews before publishing.
 
 ## Migrations
 

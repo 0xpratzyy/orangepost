@@ -25,7 +25,7 @@ const STATE_TONE: Record<HookState, Tone> = { enabled: "accent", disabled: "neut
 const STATE_LABEL: Record<HookState, string> = { enabled: "Enabled", disabled: "Disabled", failing: "Failing" };
 
 function EvGlyph({ s }: { s: EvStatus }) {
-  if (s === "success") return <Check size={12} weight="bold" className="text-accent" aria-label="Delivered" />;
+  if (s === "success") return <Check size={12} weight="bold" className="text-ok" aria-label="Delivered" />;
   if (s === "failed") return <X size={12} weight="bold" className="text-danger" aria-label="Failed" />;
   return <ArrowClockwise size={12} weight="bold" className={s === "attempting" ? "text-warn" : "text-faint"} aria-label={s === "attempting" ? "Retrying" : "Pending"} />;
 }
@@ -278,7 +278,7 @@ export function WebhookDetail({ id }: { id: string }) {
         {state === "failing" && (
           <div className="mt-6">
             <Callout tone="danger" title="Every delivery in the last 24 hours failed">
-              Outbox keeps retrying with backoff. Check that the endpoint returns <Num>2xx</Num> within <Num>10</Num> seconds and verifies the signature with the current secret.
+              Orangepost keeps retrying with backoff. Check that the endpoint returns <Num>2xx</Num> within <Num>10</Num> seconds and verifies the signature with the current secret.
             </Callout>
           </div>
         )}

@@ -33,7 +33,7 @@ import { parseSchedule } from "../lib/schema";
 import { json, now } from "../lib/util";
 import { broadcastDefaults, loadSettings, type BroadcastDefaults } from "./settings";
 
-// Mounted at /broadcasts (full access). FEATURE_PLAN §5.2: Resend shapes + `[ext]` Outbox fields under `outbox`.
+// Mounted at /broadcasts (full access). FEATURE_PLAN §5.2: Resend shapes + `[ext]` Orangepost fields under `outbox`.
 export const broadcasts = new Hono<AppEnv>();
 
 type Ctx = Context<AppEnv>;

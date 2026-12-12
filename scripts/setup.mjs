@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// One-command setup for Outbox: `npm run setup`.
+// One-command setup for Orangepost: `npm run setup`.
 //
 // Idempotent. Every step checks first, so re-running it also works as a doctor.
 // Node >= 18, built-ins only. Cloudflare work goes through `npx wrangler`.
@@ -566,7 +566,7 @@ async function stepDeploy({ domain, zoneId, databaseId, saved }) {
 }
 
 /**
- * Register the domain in the deployed Outbox so it shows up under Domains right away.
+ * Register the domain in the deployed Orangepost so it shows up under Domains right away.
  * Idempotent (409 "already exists" is fine) and never fatal: a failure only warns.
  */
 async function registerDomain(url, token, domain) {
@@ -582,20 +582,20 @@ async function registerDomain(url, token, domain) {
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ name: domain }),
       });
-      if (res.status === 201) return ok(`registered ${domain} in Outbox`);
+      if (res.status === 201) return ok(`registered ${domain} in Orangepost`);
       const body = await res.json().catch(() => ({}));
-      if (res.status === 409 || /already exists/i.test(body?.message ?? "")) return ok(`${domain} is already registered in Outbox`);
+      if (res.status === 409 || /already exists/i.test(body?.message ?? "")) return ok(`${domain} is already registered in Orangepost`);
       if (res.status >= 500 && attempt < 3) {
         await new Promise((r) => setTimeout(r, 2000));
         continue;
       }
-      return warn(`couldn't register ${domain} in Outbox (HTTP ${res.status}${body?.message ? `: ${body.message}` : ""}). Add it under Domains in the dashboard.`);
+      return warn(`couldn't register ${domain} in Orangepost (HTTP ${res.status}${body?.message ? `: ${body.message}` : ""}). Add it under Domains in the dashboard.`);
     } catch (e) {
       if (attempt < 3) {
         await new Promise((r) => setTimeout(r, 2000));
         continue;
       }
-      warn(`couldn't register ${domain} in Outbox (${e?.message ?? e}). Add it under Domains in the dashboard.`);
+      warn(`couldn't register ${domain} in Orangepost (${e?.message ?? e}). Add it under Domains in the dashboard.`);
     }
   }
 }
@@ -603,7 +603,7 @@ async function registerDomain(url, token, domain) {
 // ---------------------------------------------------------------- main
 
 async function main() {
-  console.log(`${bold("Outbox setup")}${DRY ? yellow("  (dry run: read-only commands only)") : ""}`);
+  console.log(`${bold("Orangepost setup")}${DRY ? yellow("  (dry run: read-only commands only)") : ""}`);
   if (args.local) return setupLocal();
 
   const saved = readLocal();
@@ -627,7 +627,7 @@ async function main() {
 
   const base = url ?? "https://outbox.<your-subdomain>.workers.dev";
   const line = "─".repeat(64);
-  console.log(`\n${green(line)}\n${bold("  Outbox is ready")}\n${green(line)}`);
+  console.log(`\n${green(line)}\n${bold("  Orangepost is ready")}\n${green(line)}`);
   console.log(`  Dashboard    ${base}`);
   console.log(`  Admin token  ${token}`);
   console.log(dim("               saved in .outbox.local.json; this is your dashboard login"));
@@ -637,7 +637,7 @@ async function main() {
   console.log(`  curl -X POST ${base}/emails \\
     -H "Authorization: Bearer ${token}" \\
     -H "Content-Type: application/json" \\
-    -d '{"from":"Outbox <hello@${domain}>","to":["you@example.com"],"subject":"Hello from Outbox","html":"<p>It works.</p>"}'`);
+    -d '{"from":"Orangepost <hello@${domain}>","to":["you@example.com"],"subject":"Hello from Orangepost","html":"<p>It works.</p>"}'`);
   console.log(`\n  Then create a scoped API key in the dashboard for your app.\n  Re-run ${bold("npm run setup")} any time to check everything is still in place.\n`);
 }
 

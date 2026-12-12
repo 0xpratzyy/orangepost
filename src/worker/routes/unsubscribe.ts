@@ -52,13 +52,13 @@ interface PageModel {
 const esc = (s: string) =>
   s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 
-const CHECK_SVG = `<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="#07130c" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const CHECK_SVG = `<svg width="12" height="12" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="#1c0b00" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
-// ~3.5 KB. Light: #fafafa / #111. Dark: dashboard tokens. One accent (#6fd69a) for the primary fill and the
+// ~3.5 KB. Light: #fafafa / #111. Dark: dashboard tokens. One accent (#ff8f3f) for the primary fill and the
 // checked state in both schemes; danger only for errors. No shadows, no underlines on buttons, no boxes in boxes.
 const CSS = `
-:root{color-scheme:light dark;--bg:#fafafa;--fg:#111113;--fg2:#3a3a40;--muted:#5d5d66;--line:rgba(0,0,0,.09);--line2:rgba(0,0,0,.18);--hover:rgba(0,0,0,.03);--accent:#6fd69a;--accent-h:#5fcb8b;--ink:#07130c;--danger:#b93535;--focus:#1f8a50}
-@media (prefers-color-scheme:dark){:root{--bg:#0f0f11;--fg:#ededef;--fg2:#c2c2c8;--muted:#8d8d96;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.16);--hover:rgba(255,255,255,.035);--accent-h:#86e0ab;--danger:#ef7b7b;--focus:#6fd69a}}
+:root{color-scheme:light dark;--bg:#fafafa;--fg:#111113;--fg2:#3a3a40;--muted:#5d5d66;--line:rgba(0,0,0,.09);--line2:rgba(0,0,0,.18);--hover:rgba(0,0,0,.03);--accent:#ff8f3f;--accent-h:#f07a26;--ink:#1c0b00;--danger:#b93535;--focus:#c2560a}
+@media (prefers-color-scheme:dark){:root{--bg:#0f0f11;--fg:#ededef;--fg2:#c2c2c8;--muted:#8d8d96;--line:rgba(255,255,255,.07);--line2:rgba(255,255,255,.16);--hover:rgba(255,255,255,.035);--accent-h:#ffa463;--danger:#ef7b7b;--focus:#ff8f3f}}
 *{box-sizing:border-box}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.5 "Geist",ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}

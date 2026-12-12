@@ -80,13 +80,13 @@ export async function sendPauseAlert(
       `Reason: ${pause.reason}`,
       ...(metric ? [metric] : []),
       "",
-      "Outbox never resumes on its own. Review it and resume or cancel from the dashboard.",
+      "Orangepost never resumes on its own. Review it and resume or cancel from the dashboard.",
       ...(link ? [link] : []),
     ];
     const html = `<!doctype html><html><body style="font-family:-apple-system,Segoe UI,sans-serif;font-size:14px;line-height:1.5;color:#111">
 <p><strong>${escapeHtml(broadcast.name)}</strong> was paused.</p>
 <p>${escapeHtml(kindLabel[pause.kind])}<br>Reason: ${escapeHtml(pause.reason)}${metric ? `<br><span style="font-family:ui-monospace,monospace">${escapeHtml(metric)}</span>` : ""}</p>
-<p>Outbox never resumes on its own. Review it and resume or cancel from the dashboard.</p>
+<p>Orangepost never resumes on its own. Review it and resume or cancel from the dashboard.</p>
 ${link ? `<p><a href="${escapeHtml(link)}">Open the broadcast</a></p>` : ""}
 </body></html>`;
 

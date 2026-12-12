@@ -15,7 +15,7 @@ export type EmailEventType =
   | "email.clicked"
   | "email.canceled";
 
-/** Every webhook event type Outbox can emit (Resend's list + `[ext]` broadcast events). */
+/** Every webhook event type Orangepost can emit (Resend's list + `[ext]` broadcast events). */
 export type EventType =
   | EmailEventType
   | "contact.created"

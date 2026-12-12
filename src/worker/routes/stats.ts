@@ -11,7 +11,7 @@ const ymd = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 /** SQL expression for the lowercased domain of `emails.from_addr` ("Name <a@b.com>" or "a@b.com"). */
 const FROM_DOMAIN = "lower(rtrim(substr(e.from_addr, instr(e.from_addr, '@') + 1), '> '))";
 
-// GET /stats?days=14&domain=example.com — daily counts by event type, plus totals. Outbox extension.
+// GET /stats?days=14&domain=example.com — daily counts by event type, plus totals. Orangepost extension.
 stats.get("/", async (c) => {
   const days = Math.min(Math.max(Number(c.req.query("days") ?? 14) || 14, 1), 90);
   const domain = c.req.query("domain")?.trim().toLowerCase() || null;

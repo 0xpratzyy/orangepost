@@ -377,10 +377,10 @@ async function runOnboardStep(env: Env, step: OnboardStep, name: string, zoneIdI
         const existing = await env.DB.prepare("SELECT id FROM domains WHERE name = ?").bind(name).first<{ id: string }>();
         if (existing) {
           await runVerify(env, await findDomain(env, existing.id));
-          return { step, status: "ok", detail: "Already in Outbox. DNS re-checked.", data: { id: existing.id, created: false } };
+          return { step, status: "ok", detail: "Already in Orangepost. DNS re-checked.", data: { id: existing.id, created: false } };
         }
         const d = await createDomainRow(env, name);
-        return { step, status: "ok", detail: "Added to Outbox with a warmup.", data: { id: d.id, created: true, status: d.status } };
+        return { step, status: "ok", detail: "Added to Orangepost with a warmup.", data: { id: d.id, created: true, status: d.status } };
       }
     }
   } catch (e) {

@@ -65,7 +65,7 @@ export async function sendDailyDigest(env: Env, at: number): Promise<{ sent: boo
     const { subject, text } = buildDigest(stats, base ? `${base}/#/` : null);
     await createEmail(
       env,
-      { from: `Outbox <alerts@${domain}>`, to, subject, text, tags: [{ name: "outbox_alert", value: "digest" }] },
+      { from: `Orangepost <alerts@${domain}>`, to, subject, text, tags: [{ name: "outbox_alert", value: "digest" }] },
       { apiKeyId: null, baseUrl: null, idempotencyKey: `digest:${today}` },
     );
     return { sent: true };

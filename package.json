@@ -1,5 +1,5 @@
 {
-  "name": "outbox",
+  "name": "orangepost",
   "version": "0.1.0",
   "private": true,
   "description": "Open-source, Resend-compatible email API you deploy to your own Cloudflare account.",

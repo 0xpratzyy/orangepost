@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from "react";
-import { ArrowRight, Check, Key, PaperPlaneTilt, Pulse } from "@phosphor-icons/react";
+import { ArrowRight, CaretDown, Check, Key, PaperPlaneTilt, Pulse } from "@phosphor-icons/react";
 import {
   broadcastsApi, domainsApi, emailsApi, statsApi, useApi,
   type ApiState, type BroadcastListItem, type Domain, type Email, type EmailList, type HealthLevel, type HealthStats, type List, type SetupStatus, type Stats, type Totals,
@@ -9,12 +9,9 @@ import { href } from "../router";
 import { ApiButton } from "../components/ApiDrawer";
 import {
   BroadcastBadge, Button, Callout, CodeBlock, Dot, ErrorState, HealthLadder, Legend, Num, PageHeader, Progress, RefreshEdge,
-  Segmented, Skeleton, StatStrip, TrendChart, VolumeChart, change, Delta, dayLabel, fmtInt, fmtRatio, healthColor, lastDays, statusDef, TONE_COLOR, type StatItem, type Tone,
+  Segmented, Skeleton, StatStrip, TrendChart, VolumeChart, change, Delta, dayLabel, fmtCompact, fmtInt, fmtRatio, healthColor, lastDays, statusDef, TONE_COLOR, type StatItem, type Tone,
 } from "../ui";
 import { firstEmailCurl, SendTestModal, usePublicBase } from "./Emails";
-
-/* Overview (DESIGN_SPEC §5.1): range + health pill + setup nudge, uneven stat strip, volume/rate chart,
-   7/5 split (recent emails | active broadcasts + domains), reputation ladder. Empty account → setup teaser. */
 
 type Range = "24h" | "7d" | "14d" | "30d";
 const SPAN: Record<Range, number> = { "24h": 1, "7d": 7, "14d": 14, "30d": 30 };
@@ -56,7 +53,7 @@ function PtsDelta({ cur, prev, lowerIsBetter, digits = 1 }: { cur: number | null
   if (Math.abs(d) < Math.pow(10, -digits) / 2) return <span className="mono text-[12px] text-faint">no change</span>;
   const good = lowerIsBetter ? d < 0 : d > 0;
   return (
-    <span className="mono text-[12px]" style={{ color: good ? "var(--accent)" : "var(--danger)" }}>
+    <span className="mono text-[12px]" style={{ color: good ? "var(--ok)" : "var(--danger)" }}>
       {d > 0 ? "▲" : "▼"} {Math.abs(d).toFixed(digits)} pts
     </span>
   );
@@ -107,7 +104,6 @@ export function Overview() {
     <div>
       <PageHeader
         title="Overview"
-        sub={<>{span === 1 ? "Last 24 hours" : `Last ${span} days`} across every domain · <span className="mono text-fg-2">{dayLabel(days[0]!)} – {dayLabel(days[days.length - 1]!)}</span></>}
         actions={
           <>
             <Segmented label="Range" options={RANGES} value={range} onChange={setRange} />
@@ -155,9 +151,9 @@ function statItems(t: { sent: number; delivered: number; bounced: number; compla
   const lowSample = (d: number, min: number, noun: string): ReactNode => (d > 0 && d < min ? <><Num value={d} /> of <Num value={min} /> {noun} needed</> : null);
   return [
     {
-      key: "sent", label: "Sent", info: "email.sent events in the range",
-      value: fmtInt(t.sent),
-      caption: hasPrev ? <Delta value={change(t.sent, p.sent)} suffix=" vs prev" /> : <span>no prior period</span>,
+      key: "sent", label: "Sent", info: `${fmtInt(t.sent)} emails sent`,
+      value: fmtCompact(t.sent),
+      caption: hasPrev ? <Delta value={change(t.sent, p.sent)} suffix=" vs prev" /> : null,
     },
     {
       key: "delivered", label: "Delivered", info: "delivered ÷ sent",
@@ -180,7 +176,7 @@ function statItems(t: { sent: number; delivered: number; bounced: number; compla
       threshold: { value: cr, limit: COMPLAINT_LIMIT, label: "Healthy ceiling 0.05%" },
     },
     {
-      key: "open", label: "Human open rate", info: "unique human opens ÷ delivered",
+      key: "open", label: "Open rate", info: "unique human opens ÷ delivered",
       value: t.delivered === 0 ? "—" : fmtRatio(or), count: fmtInt(t.opened),
       caption: t.delivered > 0 && t.opened === 0 ? <span>no opens recorded · tracking may be off</span> : <PtsDelta cur={or} prev={prevRate(p.opened, p.delivered)} />,
     },
@@ -197,7 +193,7 @@ function HealthCallouts({ level, hs, autoPaused }: { level?: HealthLevel; hs?: H
       <Callout
         key="health" tone={severe ? "danger" : "warn"}
         title={severe ? `Reputation is ${LEVEL_LABEL[level]}. Broadcasts are paused.` : `Reputation is ${LEVEL_LABEL[level]}.`}
-        actions={<a href="#health" onClick={(e) => { e.preventDefault(); document.getElementById("health")?.scrollIntoView({ behavior: "smooth" }); }} className="link text-[13px]">Review <ArrowRight size={12} /></a>}
+        actions={<a href="#health" onClick={(e) => { e.preventDefault(); const panel = document.querySelector<HTMLDetailsElement>("#health details"); if (panel) { panel.open = true; panel.scrollIntoView({ block: "nearest" }); } }} className="link text-[13px]">Review <ArrowRight size={12} /></a>}
       >
         Bounce rate is <Num>{fmtRatio(hs.bounce_rate_7d)}</Num> and complaint rate <Num>{fmtRatio(hs.complaint_rate_7d, 2)}</Num> over <Num>7</Num> days. Healthy is under <Num>2%</Num> and <Num>0.05%</Num>.
         {severe ? " Resume is refused until the rates recover." : " Clean the list before the next broadcast."}
@@ -254,58 +250,63 @@ function MetricBoard({ items, stats, days, prevDays, loading }: { items: StatIte
     (e.currentTarget.parentElement?.children[items.indexOf(next)] as HTMLElement | undefined)?.focus();
   };
 
+  const selected = items.find((it) => it.key === sel)!;
+  const current = sel === "sent" ? [] : rateSeries(days, sel);
+  const previous = sel === "sent" ? [] : rateSeries(prevDays, sel);
+  const rows = stats?.series.slice(-days.length) ?? [];
+  const volumeLegend = [
+    { label: "Delivered", color: "var(--chart-orange)", opacity: 0.85, show: rows.some(r => r.delivered) },
+    { label: "Pending", color: "var(--st-sent)", opacity: 0.4, show: rows.some(r => (r.sent ?? 0) > (r.delivered ?? 0) + (r.bounced ?? 0) + (r.failed ?? 0) + (r.complained ?? 0)) },
+    { label: "Bounced", color: "var(--danger)", show: rows.some(r => r.bounced || r.failed) },
+    { label: "Complained", hatch: true, show: rows.some(r => r.complained) },
+  ].filter(item => item.show);
+
   return (
     <section className="pad mt-2" aria-label="Delivery metrics">
       {loading ? <MetricBoardSkeleton /> : (
         <>
-          <div role="tablist" aria-label="Metric" className="grid grid-cols-2 gap-1 md:[grid-template-columns:1.3fr_repeat(4,minmax(0,1fr))] -mx-3">
+          <div role="tablist" aria-label="Metric" className={METRIC_GRID}>
             {items.map((it, i) => {
               const on = it.key === sel;
               return (
                 <button
                   key={it.key} type="button" role="tab" aria-selected={on} tabIndex={on ? 0 : -1}
                   onClick={() => setSel(it.key as MetricKey)} onKeyDown={(e) => onKey(e, i)}
-                  className={`metric-tab reveal flex flex-col justify-start text-left rounded-[10px] px-3 pt-[10px] pb-3 min-w-0 ${i === 0 ? "col-span-2 md:col-span-1" : ""}`}
+                  className="metric-tab reveal flex flex-col gap-1 text-left rounded-[10px] px-2 sm:px-3 py-2.5 min-w-0"
+                  title={it.info} aria-controls="metric-chart" id={`metric-${it.key}`}
                   data-on={on || undefined} style={{ ["--i" as string]: i }}
                 >
-                  <span className="eyebrow flex items-center gap-1 truncate" style={on ? { color: "var(--fg-2)" } : undefined}>
-                    {it.label}
-                    {it.threshold && <span className="mono normal-case tracking-normal text-faint ml-auto">≤ {fmtRatio(it.threshold.limit, it.key === "complaint" ? 2 : 0)}</span>}
-                  </span>
-                  <span className="mt-1 flex items-baseline gap-2 min-w-0">
-                    <span className={`truncate ${i === 0 ? "metric-hero" : "metric"}`} style={it.muted ? { color: "var(--muted)" } : it.threshold && it.threshold.value != null && it.threshold.value >= it.threshold.limit ? { color: "var(--danger)" } : undefined}>{it.value}</span>
-                    {it.count != null && <span className="mono text-[13px] text-muted truncate">{it.count}</span>}
-                  </span>
-                  <span className="block mt-1 text-[12px] text-faint min-h-[16px] truncate">{it.caption}</span>
+                  <span className={`text-[12px] sm:text-[13px] font-medium ${on ? "text-fg" : "text-muted"}`}>{it.label}</span>
+                  <span className="mono text-[21px] sm:text-[24px] xl:text-[28px] font-medium tracking-[-0.035em] leading-tight" style={it.muted ? { color: "var(--muted)" } : it.threshold && it.threshold.value != null && it.threshold.value >= it.threshold.limit ? { color: "var(--danger)" } : undefined}>{it.value}</span>
                 </button>
               );
             })}
           </div>
 
-          <div className="mt-6" key={sel}>
-            <div className="flex items-center justify-between gap-4 mb-3 min-h-[20px]">
-              <p className="text-[12px] text-muted">{chartCaption(sel, days.length)}</p>
-              {sel === "sent" ? (
-                <span className="hidden md:block"><Legend items={[
-                  { label: "Delivered", color: "var(--accent)", opacity: 0.85 },
-                  { label: "Sent", color: "var(--st-sent)", opacity: 0.4 },
-                  { label: "Bounced", color: "var(--danger)" },
-                  { label: "Complained", hatch: true },
-                ]} /></span>
-              ) : (
-                <span className="hidden md:flex items-center gap-4 text-[12px] text-muted">
+          <div className="mt-5" key={sel} role="tabpanel" id="metric-chart" aria-labelledby={`metric-${sel}`}>
+            <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-3 text-[12px] text-muted">
+              <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                {sel === "sent" ? (
+                  <span className="mono">{dayLabel(days[0]!)}{days.length > 1 && ` – ${dayLabel(days[days.length - 1]!)}`}</span>
+                ) : (
+                  <span><Num>{selected.count}</Num> {sel === "bounce" ? "bounces" : sel === "complaint" ? "complaints" : METRIC[sel].label.toLowerCase()}</span>
+                )}
+                {selected.caption}
+              </div>
+              {sel === "sent" ? <Legend items={volumeLegend} /> : (
+                <span className="flex flex-wrap items-center gap-4">
                   <span className="flex items-center gap-[6px]"><i className="inline-block w-[12px] h-[2px] rounded-full" style={{ background: METRIC[sel].good ? "var(--accent)" : "var(--fg-2)" }} />This period</span>
-                  <span className="flex items-center gap-[6px]"><i className="inline-block w-[12px] border-t border-dashed" style={{ borderColor: "var(--faint)" }} />Previous</span>
-                  {METRIC[sel].limit != null && <span className="flex items-center gap-[6px]"><i className="inline-block w-[12px] border-t border-dashed" style={{ borderColor: "var(--danger)" }} />Healthy limit</span>}
+                  {previous.some(v => v != null) && <span className="flex items-center gap-[6px]"><i className="inline-block w-[12px] border-t border-dashed" style={{ borderColor: "var(--faint)" }} />Previous</span>}
+                  {selected.threshold && <span className="flex items-center gap-[6px]"><i className="inline-block w-[12px] border-t border-dashed" style={{ borderColor: "var(--danger)" }} />Limit <Num>{fmtRatio(selected.threshold.limit, sel === "complaint" ? 2 : 0)}</Num></span>}
                 </span>
               )}
             </div>
             {sel === "sent" ? (
-              <VolumeChart stats={stats} days={days.length} height={240} />
+              <VolumeChart stats={stats} days={days.length} height={208} />
             ) : (
-              <TrendChart
-                points={days.map((d, i) => ({ day: d, value: rateSeries(days, sel)[i] ?? null }))}
-                prev={rateSeries(prevDays, sel)}
+              <TrendChart height={208}
+                points={days.map((d, i) => ({ day: d, value: current[i] ?? null }))}
+                prev={previous}
                 limit={METRIC[sel].limit}
                 label={METRIC[sel].label}
                 format={pct(METRIC[sel].digits)}
@@ -320,28 +321,19 @@ function MetricBoard({ items, stats, days, prevDays, loading }: { items: StatIte
   );
 }
 
-function chartCaption(k: MetricKey, n: number): string {
-  const per = n === 1 ? "today" : "per day";
-  switch (k) {
-    case "sent": return `Emails ${per}, split by what happened to them.`;
-    case "delivered": return `Share of sent email that reached the inbox server, ${per}.`;
-    case "bounce": return `Bounced ÷ sent, ${per}. Broadcasts auto-pause past their safety threshold.`;
-    case "complaint": return `Spam complaints ÷ delivered, ${per}. Gmail does not report these.`;
-    case "open": return `Unique human opens ÷ delivered, ${per}. Machine opens are filtered out.`;
-  }
-}
+const METRIC_GRID = "grid grid-cols-2 gap-1 -mx-2 sm:-mx-3 sm:grid-cols-5 max-sm:[&>:first-child]:col-span-2";
 
 function MetricBoardSkeleton() {
   return (
     <div aria-busy="true" aria-label="Loading metrics">
-      <div className="grid grid-cols-2 gap-1 md:[grid-template-columns:1.3fr_repeat(4,minmax(0,1fr))]">
+      <div className={METRIC_GRID}>
         {Array.from({ length: 5 }).map((_, i) => (
-          <div key={i} className={`py-3 ${i === 0 ? "col-span-2 md:col-span-1" : ""}`}>
-            <Skeleton w={72} h={11} i={i} /><Skeleton w={i === 0 ? 132 : 88} h={i === 0 ? 40 : 28} className="mt-2" i={i} /><Skeleton w={96} h={12} className="mt-2" i={i} />
+          <div key={i} className="py-3 px-2 sm:px-3">
+            <Skeleton w={72} h={12} i={i} /><Skeleton w={85} h={28} className="mt-2" i={i} />
           </div>
         ))}
       </div>
-      <div className="mt-6 h-[240px] flex items-end gap-[4px]">
+      <div className="mt-12 h-[208px] flex items-end gap-[4px]">
         {Array.from({ length: 14 }).map((_, i) => <Skeleton key={i} i={i} h={`${30 + ((i * 37) % 60)}%`} className="flex-1" />)}
       </div>
     </div>
@@ -356,23 +348,23 @@ function Reputation({ hs, loading, err, retry, autoPaused, suppressedToday }: {
   const tone = hs ? LEVEL_TONE[hs.level] : "muted";
   return (
     <section id="health" className="min-w-0 scroll-mt-6">
-      <div className="flex items-end justify-between gap-4 mb-3">
-        <h2 className="t-h2">Reputation</h2>
-        {hs && (
-          <span className="flex items-center gap-2 text-[12.5px] font-medium" style={{ color: tone === "muted" ? "var(--fg-2)" : TONE_COLOR[tone] }}>
-            <Dot tone={tone} />{LEVEL_LABEL[hs.level]}<span className="text-faint font-normal">· 7 days</span>
-          </span>
-        )}
-      </div>
       {hs ? (
-        <>
+        <details className="group border-b border-line">
+          <summary className="flex items-center gap-2 pb-3 cursor-pointer list-none [&::-webkit-details-marker]:hidden">
+            <h2 className="t-h2 mr-auto">Reputation</h2>
+            <span className="flex items-center gap-2 text-[12.5px] font-medium" style={{ color: tone === "muted" ? "var(--fg-2)" : TONE_COLOR[tone] }}>
+              <Dot tone={tone} />{LEVEL_LABEL[hs.level]}
+            </span>
+            <CaretDown size={13} className="text-muted group-open:rotate-180" />
+          </summary>
+          <p className="text-[12px] text-muted mb-4">Last <Num>7</Num> days</p>
           <HealthLadder level={hs.level} bounceRate={hs.bounce_rate_7d} complaintRate={hs.complaint_rate_7d} sent7d={hs.sent_7d} delivered7d={hs.delivered_7d} />
-          <p className="mt-3 text-[12px] text-faint flex flex-wrap gap-x-2 gap-y-1">
+          <p className="my-3 text-[12px] text-muted flex flex-wrap gap-x-2 gap-y-1">
             <span><Num className="text-fg-2" value={autoPaused} /> auto-paused</span><span>·</span>
             <span><Num className="text-fg-2" value={suppressedToday} /> suppressed today</span><span>·</span>
             <span>broadcasts stop at Critical</span>
           </p>
-        </>
+        </details>
       ) : loading ? (
         <div aria-busy="true"><Skeleton h={8} className="w-full" /><Skeleton h={11} w={260} className="mt-3" /><Skeleton h={12} w={200} className="mt-3" /></div>
       ) : (
@@ -552,7 +544,7 @@ function EmptyOverview({ setup, base, onTest }: { setup?: SetupStatus; base: str
           <ol className="mt-5 border-t border-line">
             {steps.map((s, i) => (
               <li key={s.id} className="py-4 border-b border-line flex items-start gap-4 reveal" style={{ ["--i" as string]: i }}>
-                <span className="mono text-[12px] w-[22px] flex-none pt-[2px]" style={{ color: ok(s.id) ? "var(--accent)" : "var(--faint)" }}>
+                <span className="mono text-[12px] w-[22px] flex-none pt-[2px]" style={{ color: ok(s.id) ? "var(--ok)" : "var(--faint)" }}>
                   {ok(s.id) ? <Check size={13} weight="bold" /> : String(i + 1).padStart(2, "0")}
                 </span>
                 <div className="min-w-0 flex-1">

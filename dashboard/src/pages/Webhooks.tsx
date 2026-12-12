@@ -149,7 +149,7 @@ function CreateHookModal({ open, onClose, onCreated }: { open: boolean; onClose:
   }
 
   return (
-    <Modal open={open} onClose={close} title="Add endpoint" sub="Outbox POSTs signed JSON to it and retries failures with backoff." width={560}
+    <Modal open={open} onClose={close} title="Add endpoint" sub="Orangepost POSTs signed JSON to it and retries failures with backoff." width={560}
       footer={<><Button variant="ghost" kbd="Esc" onClick={close}>Cancel</Button><Button variant="primary" disabled={!valid} busy={create.busy} onClick={() => create.run()}>Add endpoint</Button></>}
     >
       <div className="grid gap-5">

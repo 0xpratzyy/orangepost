@@ -171,7 +171,7 @@ export function ReviewDrawer({ open, onClose, broadcastId, recap, eligibleFallba
           {oks.length > 0 && (
             <li className="py-3">
               <button type="button" className="flex items-center gap-2 text-[13px] text-muted hover:text-fg transition-colors" aria-expanded={showOk} onClick={() => setShowOk(!showOk)}>
-                <CheckCircle size={14} weight="bold" className="text-accent" />
+                <CheckCircle size={14} weight="bold" className="text-ok" />
                 <Num>{oks.length}</Num> {oks.length === 1 ? "check" : "checks"} passed
                 {showOk ? <CaretDown size={11} /> : <CaretRight size={11} />}
               </button>

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 /* =====================================================================================
- * Outbox dashboard API client.
+ * Orangepost dashboard API client.
  * - `api()` is the raw fetch wrapper (Bearer token, JSON or FormData bodies, typed errors).
  * - `useApi()` is the read hook (first-load skeletons, stale-while-polling, backoff).
  * - `xxxApi` objects below are typed clients for every endpoint in FEATURE_PLAN §5.
@@ -273,7 +273,7 @@ export interface Topic { id: string; object: "topic"; name: string; description:
 export interface TopicInput { name: string; default_subscription: "opt_in" | "opt_out"; description?: string | null; visibility?: "public" | "private" }
 export interface ContactProperty { id: string; object: "contact_property"; key: string; type: "string" | "number"; fallback_value: string | number | null; created_at: string; used_in?: number }
 
-/** Resend's enum is bounce | complaint | manual; "invalid" is an Outbox extension. Unsubscribes are never suppressions. */
+/** Resend's enum is bounce | complaint | manual; "invalid" is an Orangepost extension. Unsubscribes are never suppressions. */
 export interface Suppression { id: string; object: "suppression"; email: string; origin: "bounce" | "complaint" | "manual" | "invalid"; source_id: string | null; created_at: string }
 export interface SuppressionListParams extends Page { origin?: Suppression["origin"]; email?: string }
 
@@ -451,7 +451,7 @@ export async function api<T = unknown>(path: string, init: ApiInit = {}): Promis
     });
   } catch (e) {
     if ((e as Error).name === "AbortError") throw e;
-    throw new ApiError("Could not reach the Outbox API. Check your connection.", 0, "network_error");
+    throw new ApiError("Could not reach the Orangepost API. Check your connection.", 0, "network_error");
   }
   let json: any = null;
   try { json = await res.json(); } catch { /* empty body */ }
@@ -696,7 +696,7 @@ export const assetsApi = {
       xhr.open("POST", "/assets");
       xhr.setRequestHeader("Authorization", `Bearer ${getToken()}`);
       xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress?.(e.loaded / e.total); };
-      xhr.onerror = () => reject(new ApiError("Could not reach the Outbox API. Check your connection.", 0, "network_error"));
+      xhr.onerror = () => reject(new ApiError("Could not reach the Orangepost API. Check your connection.", 0, "network_error"));
       xhr.onabort = () => reject(new DOMException("Aborted", "AbortError"));
       xhr.onload = () => {
         let json: any = null;

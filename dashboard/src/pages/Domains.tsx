@@ -99,7 +99,7 @@ const ONBOARD_STEPS: { id: OnboardStepId; label: string; running: string }[] = [
   { id: "sending", label: "Email Sending on", running: "Turning on Email Sending" },
   { id: "dns", label: "DNS records", running: "Reading the DNS records" },
   { id: "events", label: "Delivery events subscribed", running: "Subscribing delivery events" },
-  { id: "register", label: "Added to Outbox", running: "Adding it to Outbox" },
+  { id: "register", label: "Added to Orangepost", running: "Adding it to Orangepost" },
 ];
 
 const DOMAIN_OK = /^[a-z0-9-]+(\.[a-z0-9-]+)+$/;
@@ -117,7 +117,7 @@ function OnboardChecklist({ results, running }: { results: Partial<Record<Onboar
           <li key={st.id} className="grid grid-cols-[16px_minmax(0,1fr)] gap-3 py-[10px] items-start">
             <span className="h-[20px] flex items-center justify-center">
               {r ? (
-                r.status === "ok" ? <Check size={14} weight="bold" className="text-accent" /> : <Dot color={tone} size={8} />
+                r.status === "ok" ? <Check size={14} weight="bold" className="text-ok" /> : <Dot color={tone} size={8} />
               ) : active ? <Dot tone="accent" size={8} breathe /> : <Dot ring color="var(--line-strong)" size={8} />}
             </span>
             <div className="min-w-0">
@@ -165,7 +165,7 @@ function AddDomainDrawer({ open, onClose, onAdded }: { open: boolean; onClose: (
       try {
         r = await domainsApi.onboard(clean, st.id, zoneId.current);
       } catch (e) {
-        r = { step: st.id, status: "error", detail: (e as Error).message || "Couldn't reach Outbox." };
+        r = { step: st.id, status: "error", detail: (e as Error).message || "Couldn't reach Orangepost." };
       }
       if (st.id === "zone" && r.status !== "error" && typeof r.data?.zone_id === "string") zoneId.current = r.data.zone_id;
       next = { ...next, [st.id]: r };
@@ -228,7 +228,7 @@ function AddDomainDrawer({ open, onClose, onAdded }: { open: boolean; onClose: (
             {[
               { t: "Onboard it in Cloudflare", d: <>Run the setup command below, or open the Cloudflare dashboard, go to <span className="text-fg">Email Service</span> and add the domain.</> },
               { t: "Wait for the records to verify", d: <>Usually under <Num>5</Num> minutes. Add a DMARC record too: Gmail and Yahoo require one for bulk senders.</> },
-              { t: "Send from it", d: <>Outbox registers the domain on its first send and starts a warmup. To start tracking now, check its DNS below.</> },
+              { t: "Send from it", d: <>Orangepost registers the domain on its first send and starts a warmup. To start tracking now, check its DNS below.</> },
             ].map((st, i) => (
               <li key={st.t} className="grid grid-cols-[24px_minmax(0,1fr)] gap-3">
                 <Num className="text-[12px] text-faint pt-[1px]">{String(i + 1).padStart(2, "0")}</Num>
@@ -333,7 +333,7 @@ export function Domains() {
         empty={
           <Empty
             title="No sending domains yet"
-            description={<>Outbox lists a domain after you onboard it in Cloudflare Email Service and send from it. Each new domain starts a warmup at <Num>300</Num> emails a day.</>}
+            description={<>Orangepost lists a domain after you onboard it in Cloudflare Email Service and send from it. Each new domain starts a warmup at <Num>300</Num> emails a day.</>}
             action={<Button variant="primary" icon={<Plus size={14} weight="bold" />} onClick={() => setAdding(true)}>Add domain</Button>}
             secondary={<Button variant="ghost" to="/setup">Open Setup →</Button>}
           />

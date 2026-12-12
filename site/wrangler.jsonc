@@ -1,0 +1,12 @@
+// Landing page for Orangepost. Static files only, no Worker code.
+// Preview locally: npx wrangler dev --config site/wrangler.jsonc
+// Deploy:          npx wrangler deploy --config site/wrangler.jsonc
+// Add a custom domain under "routes" once you have one.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "orangepost-site",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "."
+  }
+}

@@ -1,7 +1,7 @@
 import type { EmailRow } from "./events";
 import { json } from "./util";
 
-/** Resend-compatible email object, plus a few Outbox extras. */
+/** Resend-compatible email object, plus a few Orangepost extras. */
 export const serializeEmail = (e: EmailRow) => ({
   object: "email",
   id: e.id,
@@ -30,7 +30,7 @@ export const serializeEmail = (e: EmailRow) => ({
   topic_id: (e as { topic_id?: string | null }).topic_id ?? null,
 });
 
-/** GET /emails list item: Resend's list fields plus small Outbox extras. No html/text/attachments (use GET /emails/:id). */
+/** GET /emails list item: Resend's list fields plus small Orangepost extras. No html/text/attachments (use GET /emails/:id). */
 export const serializeEmailListItem = (e: EmailRow) => ({
   object: "email",
   id: e.id,

@@ -860,11 +860,11 @@ function ContentLines({ size, hasUnsub, unknownTags, onAddUnsub, postal, unsubLa
       {size > 90 * 1024 && <p className="text-[12px] text-warn">Gmail clips messages over <Num>102</Num> KB{size > GMAIL_CLIP ? "; this one will be clipped" : ""}.</p>}
       <div className="text-[12px] flex items-start gap-2">
         {hasUnsub ? (
-          <><CheckCircle size={13} weight="bold" className="text-accent mt-[2px] flex-none" /><span className="text-muted">Unsubscribe link found · List-Unsubscribe one-click header added on send</span></>
+          <><CheckCircle size={13} weight="bold" className="text-ok mt-[2px] flex-none" /><span className="text-muted">Unsubscribe link found · List-Unsubscribe one-click header added on send</span></>
         ) : (
           <>
             <Warning size={13} weight="bold" className="text-warn mt-[2px] flex-none" />
-            <span className="text-muted flex-1">No unsubscribe link. Outbox will append a footer with one{postal ? " and your postal address" : " (and your postal address, if set in Settings)"}.</span>
+            <span className="text-muted flex-1">No unsubscribe link. Orangepost will append a footer with one{postal ? " and your postal address" : " (and your postal address, if set in Settings)"}.</span>
             <button type="button" className="text-fg hover:text-accent transition-colors flex-none" onClick={onAddUnsub}>{unsubLabel}</button>
           </>
         )}
@@ -998,7 +998,7 @@ function LintRail({ hasUnsub, unknown, subjectEmpty, size, onAddUnsub, textAuto,
         <ul className="mt-2 divide-y divide-line">
           {items.map((it, i) => (
             <li key={i} className="py-2 flex items-center gap-2 text-[12.5px] text-fg-2">
-              {it.tone === "ok" ? <CheckCircle size={13} weight="bold" className="text-accent flex-none" /> : it.tone === "warn" ? <Warning size={13} weight="bold" className="text-warn flex-none" /> : <WarningOctagon size={13} weight="bold" className="text-danger flex-none" />}
+              {it.tone === "ok" ? <CheckCircle size={13} weight="bold" className="text-ok flex-none" /> : it.tone === "warn" ? <Warning size={13} weight="bold" className="text-warn flex-none" /> : <WarningOctagon size={13} weight="bold" className="text-danger flex-none" />}
               <span className="flex-1 min-w-0">{it.msg}</span>
               {it.fix}
             </li>

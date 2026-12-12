@@ -838,7 +838,7 @@ export interface ResumeBody {
 /**
  * SQL condition (alias `e`) for events that can only have come from the Cloudflare events queue: delivered,
  * delayed, bounced, complained, and suppressed/failed rejections (which carry the CF `rejection` object).
- * Outbox's own local `email.failed` (send error) and `email.suppressed` (suppression list) rows never count.
+ * Orangepost's own local `email.failed` (send error) and `email.suppressed` (suppression list) rows never count.
  */
 export const QUEUE_EVENT_SQL = `(e.type IN ('email.delivered', 'email.delivery_delayed', 'email.bounced', 'email.complained')
   OR (e.type IN ('email.suppressed', 'email.failed') AND (json_extract(e.data, '$.rejection') IS NOT NULL OR json_extract(e.data, '$.suppressed.reason') IS NOT NULL)))`;

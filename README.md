@@ -1,35 +1,55 @@
-# Outbox
+<p align="center">
+  <img src="docs/brand/hero.png" width="100%" alt="Orangepost — Your email. Your infrastructure.">
+</p>
 
-**An open-source, Resend-compatible email API that runs on your own Cloudflare account.**
+<p align="center">
+  <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/0xpratzyy/outbox"><img src="https://deploy.workers.cloudflare.com/button" height="32" alt="Deploy to Cloudflare"></a>
+</p>
 
-[![Deploy to Cloudflare](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/0xpratzyy/outbox)
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#send-an-email">Send an email</a> ·
+  <a href="#dashboard">Dashboard</a> ·
+  <a href="#api-reference">API reference</a> ·
+  <a href="#differences-from-resend">Resend compatibility</a> ·
+  <a href="./CONTRIBUTING.md">Contribute</a>
+</p>
 
-Outbox puts a product layer on top of [Cloudflare Email Service](https://developers.cloudflare.com/email-service/): a Resend-compatible REST API, API keys, delivery tracking, signed webhooks, scheduled sends, broadcasts with warmup and safety limits, contacts and segments, inbound email and a dashboard. Cloudflare handles delivery, DKIM and IP reputation. Outbox is one Worker with D1, two Queues and a cron trigger, and you point the official `resend` SDK at it.
+**Orangepost** is an open-source email API and dashboard that runs in your Cloudflare account. Send receipts and password resets from your app, schedule newsletters, and follow each message from the first API call to delivery.
 
-![Overview](docs/screenshots/overview.png)
+Already using the Resend SDK? Set `RESEND_BASE_URL` to your Worker URL and use an Orangepost API key. See the [SDK example](#using-the-resend-sdk) and [compatibility notes](#differences-from-resend).
 
-> Cloudflare Email Sending is in public beta and Outbox is early software. Expect changes.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/overview.png">
+  <img src="docs/screenshots/overview-light.png" width="100%" alt="Orangepost dashboard with a delivery chart, recent emails and sender reputation, using example data">
+</picture>
 
 ## Quick start
 
-You need a domain on Cloudflare DNS and a Cloudflare account on the Workers Paid plan. On the Free plan, Email Sending only delivers to verified destination addresses.
+Use Node.js 22.6 or newer and a domain on Cloudflare DNS. For delivery to arbitrary recipients, use the Workers Paid plan. The Free plan sends only to verified destinations.
 
 ```bash
-git clone https://github.com/0xpratzyy/outbox && cd outbox
-npm install
+git clone https://github.com/0xpratzyy/outbox
+cd outbox
+npm ci
 npm run setup
 ```
 
-`npm run setup` asks for a sending domain, then does everything the Deploy button cannot: it enables Email Sending for the domain, creates the D1 database and the four queues, subscribes `outbox-events` to the domain's delivery events, generates an admin token, builds the dashboard, applies migrations and deploys. It prints your dashboard URL, the token and a curl command for a test email. It is idempotent, so re-running it doubles as a health check. Flags: `--domain <d>`, `--account <id>`, `--yes`, `--skip-deploy`, `--dry-run`, `--local`.
+Enter your sending domain when prompted. Setup enables Email Sending, creates the D1 database and queues, subscribes to delivery events, and deploys your Worker. Open the dashboard URL it prints and sign in with the generated admin token. Keep the token and `.outbox.local.json` private.
 
-Local development, with no Cloudflare account needed:
+**Trying it locally?** After installing dependencies, use these commands in place of `npm run setup`. The local simulator accepts messages without sending mail or generating delivery events.
 
 ```bash
-npm run setup:local   # writes .dev.vars with a random ADMIN_TOKEN and migrates the local D1
-npm run dev           # builds the dashboard and starts wrangler dev on http://localhost:8787
+npm run setup:local
+npm run dev
 ```
 
-Locally the `send_email` binding is a simulator: messages are accepted but nothing is delivered, and no delivery events arrive.
+Open [localhost:8787](http://localhost:8787) and sign in with the local `ADMIN_TOKEN` from `.dev.vars`. See [Contributing](./CONTRIBUTING.md) for dashboard development and tests.
+
+<details>
+<summary>Setup options and manual deployment</summary>
+
+Run `npm run setup -- --dry-run` to preview setup. The script also accepts `--domain`, `--account`, `--yes`, `--skip-deploy` and `--local`.
 
 ### Deploy to Cloudflare button
 
@@ -42,6 +62,8 @@ Locally the `send_email` binding is a simulator: messages are accepted but nothi
 
 If the button fails with `Authentication error [code: 10000]` on a D1 or queue step, the Workers Builds API token needs D1 Edit and Queues Edit. If the new repo only has a README or the Worker shows "Hello World", use `npm run setup` instead.
 
+</details>
+
 ### Deploying and upgrading
 
 ```bash
@@ -50,16 +72,18 @@ npm run deploy   # builds the dashboard, applies remote D1 migrations, then wran
 
 Migrations run before the new code goes live, in that order, so the schema is always ready for the Worker. When upgrading an existing deployment, pull the new version and run `npm run deploy`. If you deploy some other way, run `npm run db:migrate` first. Never deploy new code against an unmigrated database.
 
+The Worker, D1 database and queues keep the project's original name, `outbox`, so existing deployments upgrade in place. Only the product name changed.
+
 ## Send an email
 
-Create an API key in the dashboard (API keys) or use `ADMIN_TOKEN` directly, then:
+Create a sending key under **API keys**. Set `ORANGEPOST_API_KEY` in your environment, then substitute your Worker URL, a verified sender and a recipient in the example below.
 
 ```bash
 curl -X POST https://outbox.<your-subdomain>.workers.dev/emails \
-  -H "Authorization: Bearer $OUTBOX_API_KEY" \
+  -H "Authorization: Bearer $ORANGEPOST_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
-    "from": "Acme <hello@mail.example.com>",
+    "from": "Orangepost <hello@mail.example.com>",
     "to": ["customer@example.net"],
     "subject": "Your receipt",
     "html": "<p>Thanks for your order.</p>"
@@ -68,7 +92,7 @@ curl -X POST https://outbox.<your-subdomain>.workers.dev/emails \
 
 ### Using the Resend SDK
 
-Point the SDK at your deployment with `RESEND_BASE_URL` and use an Outbox API key (`ob_...`). The dashboard Setup page shows the same snippets with your URL filled in.
+Point the SDK at your deployment with `RESEND_BASE_URL` and use an Orangepost API key (`ob_...`). The dashboard Setup page shows the same snippets with your URL filled in.
 
 ```bash
 npm i resend
@@ -78,10 +102,10 @@ export RESEND_BASE_URL=https://outbox.<your-subdomain>.workers.dev
 ```ts
 import { Resend } from "resend";
 
-const resend = new Resend(process.env.OUTBOX_API_KEY); // ob_...
+const resend = new Resend(process.env.ORANGEPOST_API_KEY); // ob_...
 
 const { data, error } = await resend.emails.send({
-  from: "Acme <hello@mail.example.com>",
+  from: "Orangepost <hello@mail.example.com>",
   to: ["customer@example.net"],
   subject: "Your receipt",
   html: "<p>Thanks for your order.</p>",
@@ -89,6 +113,31 @@ const { data, error } = await resend.emails.send({
 ```
 
 Python works the same way: `pip install resend`, set `resend.api_key` and export `RESEND_BASE_URL`.
+
+## Dashboard
+
+| [Write a broadcast](docs/screenshots/composer-send.png) | [Manage your audience](docs/screenshots/audience.png) |
+| --- | --- |
+| [![Broadcast composer](docs/screenshots/composer-send.png)](docs/screenshots/composer-send.png) | [![Contact list and segments](docs/screenshots/audience.png)](docs/screenshots/audience.png) |
+| Preview merge tags, review checks and pick a send window. | Import a CSV, build segments and manage subscriptions. |
+
+[Sign in](docs/screenshots/login.png) · [Light dashboard](docs/screenshots/overview-light.png) · [Dark dashboard](docs/screenshots/overview.png)
+
+## Why Orangepost
+
+- **One Cloudflare Worker.** D1 stores your messages, contacts and templates. Queues handle delivery events and webhook retries. Cloudflare Email Service sends and signs the mail.
+- **Gradual sending.** Set a daily ramp and a send window. Pause automatically when bounces or complaints cross your limits.
+- **MIT licensed.** Orangepost has no subscription fee. You pay Cloudflare for your account and usage.
+
+### Estimated monthly cost
+
+| Monthly emails | Workers Paid | Sending | Total |
+| ---: | ---: | ---: | ---: |
+| 10,000 | $5.00 | $2.45 | **$7.45** |
+| 50,000 | $5.00 | $16.45 | **$21.45** |
+| 100,000 | $5.00 | $33.95 | **$38.95** |
+
+These examples include the [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) account fee once and assume the full [Email Sending](https://developers.cloudflare.com/email-service/platform/pricing/) allowance of 3,000 messages is available. Additional messages cost $0.35 per 1,000. Other usage charges can apply.
 
 ## Features
 
@@ -133,20 +182,18 @@ Python works the same way: `pip install resend`, set `resend.api_key` and export
 - Usage (`GET /usage`): 30 days of sent, delivered, bounced, complained and request counts, plus the current month.
 - Optional daily digest email to your admin address (off by default).
 - Alert email when a broadcast is paused.
-- Dashboard: Overview, Emails, Broadcasts, Templates, Audience, Suppressions, Domains, Webhooks, API keys, Logs, Usage, Settings, Setup, and a first-run onboarding flow. Most product choices (send window, pacing, warmup, safety preset, pause rules, postal address, preference page, digest) are dashboard Settings with sensible defaults.
+- Dashboard: Overview, Emails, Broadcasts, Templates, Audience (with suppressions), Domains, Webhooks, API keys, Logs, Usage, Settings, Setup, a first-run onboarding flow, and light and dark themes. Most product choices (send window, pacing, warmup, safety preset, pause rules, postal address, preference page, digest) are dashboard Settings with sensible defaults.
 - API keys are `full_access` or `sending_access` (optionally scoped to one domain), stored hashed.
 
-| Broadcast composer, Delivery tab | Audience |
-|---|---|
-| ![Delivery settings](docs/screenshots/broadcast-delivery.png) | ![Audience](docs/screenshots/audience.png) |
 
 ## API reference
 
 Every endpoint takes `Authorization: Bearer <api key or ADMIN_TOKEN>`. `sending_access` keys may call only `POST /emails` and `POST /emails/batch`; everything else needs `full_access`. Errors use Resend's shape: `{ "statusCode": 422, "name": "validation_error", "message": "..." }`. List endpoints take `limit`, `after` and `before`.
 
-Compat: `R` matches a Resend endpoint, `X` is an Outbox extension.
+Compat: `R` matches a Resend endpoint, `X` is an Orangepost extension.
 
-### Emails
+<details>
+<summary><b>Emails</b></summary>
 
 | Method and path | | Purpose |
 |---|---|---|
@@ -162,7 +209,10 @@ Compat: `R` matches a Resend endpoint, `X` is an Outbox extension.
 | `GET /emails/receiving` | R | List received emails |
 | `GET /emails/receiving/:id` | R | Retrieve a received email |
 
-### Broadcasts
+</details>
+
+<details>
+<summary><b>Broadcasts</b></summary>
 
 | Method and path | | Purpose |
 |---|---|---|
@@ -184,7 +234,10 @@ Compat: `R` matches a Resend endpoint, `X` is an Outbox extension.
 | `POST /broadcasts/:id/send-now` | X | Move a scheduled broadcast to now (120 s buffer) |
 | `POST /broadcasts/:id/pause`, `/resume`, `/cancel`, `/duplicate` | X | Lifecycle |
 
-### Audience
+</details>
+
+<details>
+<summary><b>Audience</b></summary>
 
 | Method and path | | Purpose |
 |---|---|---|
@@ -202,7 +255,10 @@ Compat: `R` matches a Resend endpoint, `X` is an Outbox extension.
 | `POST /suppressions/batch/add`, `POST /suppressions/batch/remove`, `GET /suppressions/stats` | R, R, X | Batch changes and counts |
 | `/audiences`, `/audiences/:id`, `/audiences/:id/contacts[/:contact]` | R | Legacy alias over segments and contacts |
 
-### Templates
+</details>
+
+<details>
+<summary><b>Templates</b></summary>
 
 | Method and path | | Purpose |
 |---|---|---|
@@ -213,7 +269,10 @@ Compat: `R` matches a Resend endpoint, `X` is an Outbox extension.
 | `POST /assets`, `GET /assets`, `DELETE /assets/:id` | X | Editor image uploads |
 | `GET /a/:file` | X | Public image URL (no auth) |
 
-### Webhooks, keys, domains
+</details>
+
+<details>
+<summary><b>Webhooks, keys, domains</b></summary>
 
 | Method and path | | Purpose |
 |---|---|---|
@@ -228,7 +287,10 @@ Compat: `R` matches a Resend endpoint, `X` is an Outbox extension.
 | `POST /domains/onboard` | X | With a Cloudflare token connected: enable Email Sending, check DNS, subscribe delivery events, register the domain. Body `{name, step?}`. Idempotent |
 | `GET /domains/:id/warmup`, `PATCH /domains/:id/warmup` | X | Warmup schedule |
 
-### Operations and settings
+</details>
+
+<details>
+<summary><b>Operations and settings</b></summary>
 
 | Method and path | | Purpose |
 |---|---|---|
@@ -242,12 +304,14 @@ Compat: `R` matches a Resend endpoint, `X` is an Outbox extension.
 | `GET /t/o/:id`, `GET /t/c/:id` | X | Open pixel and click redirect, no auth |
 | `GET` and `POST /u/:token`, `GET` and `POST /u/:token/preferences` | X | Hosted unsubscribe and preferences, no auth |
 
+</details>
+
 ### Differences from Resend
 
 - Sent-attachment retrieval (`GET /emails/:id/attachments`) returns 404. Attachment contents are not stored.
 - `POST /domains` records the domain and checks DNS. It does not create the domain in Cloudflare, and its response is the same with or without a Cloudflare token. To also enable Email Sending and subscribe delivery events, use `POST /domains/onboard` (needs a connected token), `npm run setup -- --domain <name>`, or the Cloudflare dashboard.
 - Only one `reply_to` address is accepted, because Cloudflare Email Service sends a single Reply-To.
-- `tags` are stored and returned by Outbox but are not forwarded to Cloudflare.
+- `tags` are stored and returned by Orangepost but are not forwarded to Cloudflare.
 - `audiences` is a legacy alias. Contacts are global and segments replace audiences.
 - Scheduled emails keep their payload in D1 until sent, so keep their attachments small (a D1 row maxes out at 2 MB).
 - Cloudflare limits apply: 50 recipients per message (to, cc, bcc), 32 attachments, and an overall size limit. See the [limits page](https://developers.cloudflare.com/email-service/platform/limits/).
@@ -258,7 +322,7 @@ Create an endpoint in the dashboard or `POST /webhooks` with `endpoint` and `eve
 
 ```ts
 import { Webhook } from "svix";
-const event = new Webhook(process.env.OUTBOX_WEBHOOK_SECRET).verify(rawBody, headers);
+const event = new Webhook(process.env.ORANGEPOST_WEBHOOK_SECRET).verify(rawBody, headers);
 ```
 
 | Group | Events |
@@ -288,16 +352,16 @@ Set variables in `wrangler.jsonc` under `vars` (or `.dev.vars` locally). `ADMIN_
 
 ### Onboarding a domain from the dashboard
 
-Optional. By default Add domain only registers a domain (DNS checks, warmup, health), and you onboard it in Cloudflare with `npm run setup -- --domain mail.example.com`. Give Outbox a Cloudflare API token and Add domain does it for you: it finds the zone, turns on Email Sending, reads the DNS records, subscribes the `outbox-events` queue to the domain's `message.*` events, and registers the domain, with a live checklist. Every step checks first, so Retry is safe.
+Optional. By default Add domain only registers a domain (DNS checks, warmup, health), and you onboard it in Cloudflare with `npm run setup -- --domain mail.example.com`. Give Orangepost a Cloudflare API token and Add domain does it for you: it finds the zone, turns on Email Sending, reads the DNS records, subscribes the `outbox-events` queue to the domain's `message.*` events, and registers the domain, with a live checklist. Every step checks first, so Retry is safe.
 
-Set the token as the `CF_API_TOKEN` secret (`npx wrangler secret put CF_API_TOKEN`), or paste it in Settings, Advanced, Cloudflare connection. The secret wins if both exist. The token is write-only: Outbox keeps it in your own D1 database and the API only returns its last four characters. Create it at [dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens) with these permissions, scoped to your account and zone:
+Set the token as the `CF_API_TOKEN` secret (`npx wrangler secret put CF_API_TOKEN`), or paste it in Settings, Advanced, Cloudflare connection. The secret wins if both exist. The token is write-only: Orangepost keeps it in your own D1 database and the API only returns its last four characters. Create it at [dash.cloudflare.com/profile/api-tokens](https://dash.cloudflare.com/profile/api-tokens) with these permissions, scoped to your account and zone:
 
 - Account Settings: Read (to list accounts)
 - Zone: Read and DNS: Read
 - Email Sending: Write
 - Queues: Write
 
-Skip it and nothing changes: Add domain shows the setup command instead. `npm run setup` also registers the domain in the deployed Outbox when it finishes.
+Skip it and nothing changes: Add domain shows the setup command instead. `npm run setup` also registers the domain in the deployed Orangepost when it finishes.
 
 Bindings: `DB` (D1), `EMAIL` (Email Service send), `WEBHOOK_QUEUE` and `EVENTS_QUEUE` (Queues), `ASSETS` (dashboard). `MEDIA` is an optional R2 bucket: without it a CSV import is stored in D1 and limited to 1.5 MB; with it, up to 20 MB. Imports are capped at 50,000 rows.
 
@@ -315,7 +379,7 @@ Bodies are truncated at 400 KB (HTML) and 200 KB (text). Attachment sizes are re
 ## How it works
 
 ```
-your app --POST /emails--> Outbox Worker --env.EMAIL.send()--> Cloudflare Email Service --> inbox
+your app --POST /emails--> Orangepost Worker --env.EMAIL.send()--> Cloudflare Email Service --> inbox
                               |  ^                                      |
                               v  | D1                                   | event subscription
                    cron, every minute                                   v
@@ -326,12 +390,12 @@ your app --POST /emails--> Outbox Worker --env.EMAIL.send()--> Cloudflare Email 
                                                     v
                                          Queue: outbox-webhooks --signed POST--> your endpoint
 
-Email Routing --email() handler--> Outbox Worker --> D1 + email.received webhook
+Email Routing --email() handler--> Orangepost Worker --> D1 + email.received webhook
 ```
 
 ## Limits and roadmap
 
-Not done yet:
+Current limitations and setup requirements
 
 - Domain onboarding from the dashboard needs an optional Cloudflare API token. Without one, use `npm run setup` or the Cloudflare dashboard.
 - No React Email rendering. Templates are HTML with variables, or built in the visual editor.
@@ -343,7 +407,7 @@ Not done yet:
 
 ## Development
 
-See [CONTRIBUTING.md](./CONTRIBUTING.md). In short:
+The [contribution guide](./CONTRIBUTING.md) covers setup, migrations and testing.
 
 ```bash
 npm run setup:local

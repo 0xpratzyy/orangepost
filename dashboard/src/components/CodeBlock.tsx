@@ -34,7 +34,7 @@ export function CopyButton({ text, label, className = "", size = "sm" }: { text:
       aria-label={label ?? "Copy"}
       title={done ? "Copied" : "Copy"}
     >
-      {done ? <Check size={13} weight="bold" className="text-accent" /> : <Copy size={13} />}
+      {done ? <Check size={13} weight="bold" className="text-ok" /> : <Copy size={13} />}
       {label && <span>{done ? "Copied" : label}</span>}
     </button>
   );
@@ -100,7 +100,7 @@ export function CodeBlock({ code, lang, tabs, flat, wrap, title, className = "",
           )}
         </div>
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => copy(text)} aria-label="Copy code">
-          {done ? <Check size={13} weight="bold" className="text-accent" /> : <Copy size={13} />}
+          {done ? <Check size={13} weight="bold" className="text-ok" /> : <Copy size={13} />}
           {done ? "Copied" : "Copy"}
         </button>
       </div>

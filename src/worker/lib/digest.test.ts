@@ -17,7 +17,7 @@ const base = { day: "2026-12-10", sent: 120, delivered: 115, bounced: 2, complai
 
 test("quiet day", () => {
   const d = buildDigest(base, "https://x.example/#/");
-  assert.equal(d.subject, "Outbox digest: 120 sent on 2026-12-10");
+  assert.equal(d.subject, "Orangepost digest: 120 sent on 2026-12-10");
   assert.match(d.text, /Sent 120\n/);
   assert.match(d.text, /1 sending, 0 paused/);
   assert.match(d.text, /No failures\./);

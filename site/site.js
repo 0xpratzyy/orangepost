@@ -1,0 +1,253 @@
+const byId = id => document.getElementById(id);
+const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+
+const menu = document.querySelector('.menu');
+function setMenu(open) {
+  menu.setAttribute('aria-expanded', String(open));
+  byId('links').classList.toggle('open', open);
+}
+menu.addEventListener('click', () => {
+  const open = menu.getAttribute('aria-expanded') !== 'true';
+  setMenu(open);
+  if (open) byId('links').querySelector('a').focus({ preventScroll: true });
+});
+document.querySelector('nav').addEventListener('focusout', event => {
+  if (!event.currentTarget.contains(event.relatedTarget)) setMenu(false);
+});
+document.addEventListener('click', event => {
+  if (!menu.contains(event.target)) setMenu(false);
+});
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && byId('links').classList.contains('open')) {
+    setMenu(false);
+    menu.focus();
+  }
+});
+
+function choiceGroup(attribute, select) {
+  const buttons = document.querySelectorAll('[data-' + attribute + ']');
+  for (const button of buttons) {
+    button.addEventListener('click', () => {
+      for (const option of buttons) option.setAttribute('aria-pressed', String(option === button));
+      select(button.dataset[attribute]);
+    });
+  }
+}
+
+const screens = {
+  'overview-light': ['Orangepost overview showing delivery volume, recent mail and domain reputation',
+    'Track delivery, bounces and domain reputation in one place.'],
+  'composer-send': ['Broadcast composer showing a campaign ready for review',
+    'Check a broadcast and choose when it goes out.'],
+  'audience': ['Audience dashboard listing contacts and subscription status',
+    'Organize contacts and see who is subscribed.'],
+};
+const screenImage = byId('screen');
+choiceGroup('screen', name => {
+  screenImage.src = 'assets/' + name + '.png';
+  screenImage.alt = screens[name][0];
+  byId('caption').textContent = screens[name][1];
+});
+const preview = document.querySelector('dialog');
+document.querySelector('.screenshot').addEventListener('click', () => {
+  const image = preview.querySelector('img');
+  image.src = screenImage.src;
+  image.alt = screenImage.alt;
+  preview.showModal();
+  image.parentElement.scrollTo(0, 0);
+});
+preview.addEventListener('click', event => {
+  if (event.target === preview || event.target.closest('button')) preview.close();
+});
+
+const examples = {
+  ts: `<b>import</b> { Resend } <b>from</b> <em>'resend'</em>;
+
+<b>const</b> resend = <b>new</b> Resend(process.env.ORANGEPOST_API_KEY);
+
+<b>await</b> resend.emails.<b>send</b>({
+  from: <em>'hello@mail.example.com'</em>,
+  to: <em>'ines@example.net'</em>,
+  subject: <em>'Your first delivery'</em>,
+  text: <em>'Hello from Orangepost!'</em>,
+});`,
+  curl: `<b>curl</b> "$RESEND_BASE_URL/emails" \\
+  -H <em>"Authorization: Bearer $ORANGEPOST_API_KEY"</em> \\
+  -H <em>"Content-Type: application/json"</em> \\
+  -d <em>'{
+    "from": "hello@mail.example.com",
+    "to": "ines@example.net",
+    "subject": "Your first delivery",
+    "text": "Hello from Orangepost!"
+  }'</em>`,
+};
+function showExample(language) {
+  byId('example').innerHTML = examples[language];
+}
+showExample('ts');
+choiceGroup('lang', showExample);
+
+for (const button of document.querySelectorAll('[data-copy]')) {
+  const label = button.querySelector('span');
+  label.setAttribute('aria-live', 'polite');
+  let timer;
+  button.addEventListener('click', async () => {
+    const source = byId(button.dataset.copy);
+    clearTimeout(timer);
+    try {
+      await navigator.clipboard.writeText(source.textContent);
+      label.textContent = 'Copied';
+    } catch {
+      const range = document.createRange();
+      range.selectNodeContents(source);
+      const selection = window.getSelection();
+      selection.removeAllRanges();
+      selection.addRange(range);
+      label.textContent = 'Copy manually';
+    }
+    timer = setTimeout(() => { label.textContent = 'Copy'; }, 2200);
+  });
+}
+
+// A local walkthrough. No requests, addresses or credentials leave the page.
+const steps = [
+  ['POST /emails', '200 OK'],
+  ['email.sent', '+ 0.2s'],
+  ['email.delivered', '+ 1.4s'],
+];
+const run = byId('run');
+run.addEventListener('click', async () => {
+  const events = byId('events');
+  run.disabled = true;
+  events.replaceChildren();
+  events.parentElement.classList.remove('delivered');
+  for (const [name, status] of steps) {
+    const entry = document.createElement('li');
+    const result = document.createElement('span');
+    result.textContent = status;
+    entry.className = 'event';
+    entry.append(name, result);
+    events.append(entry);
+    if (!reducedMotion.matches) await new Promise(resolve => setTimeout(resolve, 480));
+  }
+  events.parentElement.classList.add('delivered');
+  run.firstChild.textContent = 'Run again ';
+  run.disabled = false;
+});
+
+const volume = byId('volume');
+function estimate() {
+  const count = Number(volume.value);
+  const cents = Math.max(count / 1000 - 3, 0) * 35;
+  byId('count').value = count.toLocaleString('en-US');
+  byId('usage').textContent = '$' + (cents / 100).toFixed(2);
+  byId('total').textContent = '$' + (5 + cents / 100).toFixed(2);
+}
+volume.addEventListener('input', estimate);
+estimate();
+
+if ('IntersectionObserver' in window && !reducedMotion.matches) {
+  const stamps = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting || reducedMotion.matches) continue;
+      const stamp = entry.target;
+      stamp.animate([
+        { opacity: 0, transform: 'translateY(-14px) scale(1.35) rotate(-25deg)' },
+        { opacity: 1, transform: 'scale(.93) rotate(-15deg)', offset: .65 },
+        { opacity: 1, transform: 'scale(1) rotate(-17deg)' },
+      ], { duration: 480, easing: 'ease-out' });
+      stamps.unobserve(stamp);
+    }
+  }, { threshold: .5 });
+  stamps.observe(document.querySelector('.tools img'));
+}
+
+// Fold away the intro as soon as someone starts navigating.
+const root = document.documentElement;
+const splash = document.querySelector('.splash');
+function finishIntro() {
+  if (root.classList.contains('intro')) root.classList.remove('intro');
+}
+splash.addEventListener('animationend', event => {
+  if (event.animationName === 'uncover') finishIntro();
+});
+splash.addEventListener('pointerdown', finishIntro);
+window.addEventListener('wheel', finishIntro, { passive: true });
+window.addEventListener('touchmove', finishIntro, { passive: true });
+window.addEventListener('keydown', finishIntro);
+reducedMotion.addEventListener('change', finishIntro);
+document.querySelector('.replay').addEventListener('click', () => {
+  if (reducedMotion.matches) return;
+  setMenu(false);
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  document.querySelector('nav .brand').focus({ preventScroll: true });
+  root.classList.add('intro');
+});
+
+function buildInbox() {
+  const list = document.querySelector('.mail');
+  const rows = Array.from(list.children);
+  const empty = document.querySelector('.empty');
+  let folder = 'all';
+
+  function refresh() {
+    const unread = rows.filter(row => !row.classList.contains('read')).length;
+    byId('unread').textContent = unread || '';
+    byId('read').textContent = unread ? 'Mark all as read' : 'Mark all unread';
+    for (const row of rows) {
+      row.hidden = folder === 'starred' && !row.querySelector('[aria-pressed="true"]');
+    }
+    empty.hidden = rows.some(row => !row.hidden);
+  }
+
+  for (const row of rows) {
+    const link = row.querySelector('a');
+    const name = link.querySelector('strong').textContent;
+    const glyph = link.getAttribute('href').startsWith('#') ? 'arrow' : 'external';
+    link.insertAdjacentHTML('beforeend', '<svg aria-hidden="true"><use href="#' + glyph + '"/></svg>');
+    link.addEventListener('click', () => {
+      row.classList.add('read');
+      refresh();
+    });
+    const star = document.createElement('button');
+    star.className = 'star';
+    star.setAttribute('aria-label', 'Star ' + name);
+    star.setAttribute('aria-pressed', 'false');
+    star.innerHTML = '<svg aria-hidden="true"><use href="#star"/></svg>';
+    star.addEventListener('click', () => {
+      star.setAttribute('aria-pressed', String(star.getAttribute('aria-pressed') !== 'true'));
+      refresh();
+      if (row.hidden) document.querySelector('[data-folder="starred"]').focus();
+    });
+    row.prepend(star);
+  }
+  choiceGroup('folder', value => {
+    folder = value;
+    refresh();
+  });
+  byId('read').addEventListener('click', () => {
+    const markRead = rows.some(row => !row.classList.contains('read'));
+    for (const row of rows) row.classList.toggle('read', markRead);
+    refresh();
+  });
+  refresh();
+}
+buildInbox();
+
+// Animate only when an element first enters the viewport. Content stays
+// visible when scripting or the animation API is unavailable.
+if ('IntersectionObserver' in window && !reducedMotion.matches) {
+  const reveal = new IntersectionObserver(entries => {
+    for (const { target, isIntersecting } of entries) {
+      if (!isIntersecting) continue;
+      reveal.unobserve(target);
+      if (reducedMotion.matches) continue;
+      const items = target.matches('.mail') ? Array.from(target.children) : [target];
+      items.forEach((item, index) => item.animate([
+        { opacity: .2, transform: 'translateY(22px)' },
+        { opacity: 1, transform: 'translateY(0)' },
+      ], { delay: index * 70, duration: 540, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' }));
+    }
+  }, { threshold: .12 });
+  document.querySelectorAll('.heading, .demo, .invoice, .mail, .signature, .terminal').forEach(element => reveal.observe(element));
+}

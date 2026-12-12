@@ -230,7 +230,7 @@ export function TopicsTab({ creating, onCreateDone }: { creating: boolean; onCre
               key={frameKey} title="Preference page preview" src={preview.data.path} loading="lazy"
               className="block w-full h-[480px] rounded-[12px] border border-line bg-bg" sandbox="allow-same-origin"
             />
-            <p className="text-[12px] text-faint mt-2">What a contact sees at <span className="mono">/u/…</span>, with sample data. Accent stays <span className="mono">#6fd69a</span>.</p>
+            <p className="text-[12px] text-faint mt-2">What a contact sees at <span className="mono">/u/…</span>, with sample data. Accent stays <span className="mono">#ff8f3f</span>.</p>
           </>
         ) : (
           <div>

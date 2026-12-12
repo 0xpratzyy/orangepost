@@ -56,7 +56,7 @@ function queryObj(qs: string): Record<string, string | number> {
 
 interface SdkCall { node: string; python: string }
 
-/** Map a REST call to the official SDKs. Returns null for Outbox-only endpoints (they get a fetch snippet). */
+/** Map a REST call to the official SDKs. Returns null for Orangepost-only endpoints (they get a fetch snippet). */
 function sdkCall(r: ApiRequest): SdkCall | null {
   const [rawPath = "", rawQs = ""] = r.path.split("?");
   const segs = rawPath.split("/").filter(Boolean).map(decodeURIComponent);
@@ -158,7 +158,7 @@ function node(r: ApiRequest, base: string): string {
     return [
       `import { Resend } from "resend";`,
       ``,
-      `// Any Resend SDK works: point baseUrl at this Outbox deployment.`,
+      `// Any Resend SDK works: point baseUrl at this Orangepost deployment.`,
       `const resend = new Resend(process.env.${KEY_ENV}, {`,
       `  baseUrl: ${JSON.stringify(base)},`,
       `});`,
@@ -166,7 +166,7 @@ function node(r: ApiRequest, base: string): string {
       `const { data, error } = await ${call};`,
     ].join("\n");
   }
-  // Outbox extension: not in the Resend SDK, so call it directly.
+  // Orangepost extension: not in the Resend SDK, so call it directly.
   const init: string[] = [];
   if (r.method !== "GET") init.push(`  method: "${r.method}",`);
   init.push(`  headers: {`, `    Authorization: \`Bearer \${process.env.${KEY_ENV}}\`,`);
@@ -174,7 +174,7 @@ function node(r: ApiRequest, base: string): string {
   init.push(`  },`);
   if (r.body !== undefined) init.push(`  body: JSON.stringify(${jsLit(r.body, 2)}),`);
   return [
-    `// Outbox extension (not part of the Resend SDK): plain fetch.`,
+    `// Orangepost extension (not part of the Resend SDK): plain fetch.`,
     `const res = await fetch(${JSON.stringify(base + r.path)}, {`,
     ...init,
     `});`,
@@ -190,7 +190,7 @@ function python(r: ApiRequest, base: string): string {
       `import resend`,
       ``,
       `resend.api_key = os.environ["${KEY_ENV}"]`,
-      `resend.api_url = ${JSON.stringify(base)}  # this Outbox deployment`,
+      `resend.api_url = ${JSON.stringify(base)}  # this Orangepost deployment`,
       ``,
       `data = ${call}`,
     ].join("\n");
@@ -198,7 +198,7 @@ function python(r: ApiRequest, base: string): string {
   const args = [`    ${JSON.stringify(base + r.path)},`, `    headers={"Authorization": f"Bearer {os.environ['${KEY_ENV}']}"},`];
   if (r.body !== undefined) args.push(`    json=${pyLit(r.body, 4)},`);
   return [
-    `# Outbox extension (not part of the Resend SDK): plain HTTP.`,
+    `# Orangepost extension (not part of the Resend SDK): plain HTTP.`,
     `import os`,
     `import requests`,
     ``,

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Renamed to Orangepost. The Worker, D1 database, queues, `ob_` key prefix and migrations keep the `outbox` name, so existing deployments upgrade in place.
+- Updated the dashboard, sign-in page, onboarding, favicons and email preferences with the Orangepost envelope mark and orange palette.
+- Added a README quick start, light and dark screenshots, cost estimates, issue forms and a pull request template.
+- Added a standalone landing page with a dashboard tour, simulated API demo, pricing calculator, inbox footer and social preview.
 - Broadcasts: gradual warmup ramp, send windows, pacing, a circuit breaker, per-recipient retries and launch preflight checks.
 - Broadcasts can target several segments (`segment_ids`); a contact in more than one gets it once.
 - Safety: auto-pause on bounce and complaint thresholds, a hard stop, account and domain health levels, `HARD_SUSPEND`.
@@ -22,7 +26,7 @@
 - Attachment fetching hardened: https only, public hosts, redirect checks, size and time limits.
 - Migrations 0011 to 0014 (send reliability, request logs, inbound, assets). Run `npm run deploy`, which migrates before deploying.
 - Domain onboarding from the dashboard (optional): connect a Cloudflare API token (`CF_API_TOKEN` secret or Settings, Advanced) and Add domain enables Email Sending, checks DNS, subscribes the `outbox-events` queue to `message.*` events and registers the domain, step by step and safe to retry. New `POST /domains/onboard`; `POST /domains` is unchanged. Without a token it shows `npm run setup -- --domain <name>`.
-- `npm run setup` registers the domain in the deployed Outbox. The test email form uses the first onboarded domain when nothing has been sent yet, and shows the From it will use.
+- `npm run setup` registers the domain in the deployed Orangepost Worker. The test email form uses the first onboarded domain when nothing has been sent yet, and shows the From it will use.
 - Tooling: `npm test`, `engines.node >= 22.6`, CONTRIBUTING and SECURITY docs.
 
 ## 0.1.0

@@ -33,7 +33,7 @@ export interface Env {
   DB: D1Database;
   EMAIL: SendEmailBinding;
   WEBHOOK_QUEUE: Queue<WebhookJob>;
-  /** Declared only so outbox-events gets created on deploy; Outbox never produces to it. */
+  /** Declared only so outbox-events gets created on deploy; Orangepost never produces to it. */
   EVENTS_QUEUE?: Queue;
   ASSETS: Fetcher;
   MEDIA?: R2Bucket;

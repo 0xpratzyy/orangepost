@@ -2,9 +2,9 @@
 
 ## Reporting a vulnerability
 
-Please do not open a public issue for a security problem. Report it privately through GitHub: go to the [Security tab](https://github.com/0xpratzyy/outbox/security/advisories/new) of this repository and choose "Report a vulnerability" (a private security advisory).
+Keep security reports private. Check the [Security tab](https://github.com/0xpratzyy/outbox/security) for a “Report a vulnerability” button. If it is unavailable, use the contact links on the [maintainer’s profile](https://github.com/0xpratzyy) to request a private channel. Keep technical details out of public issues.
 
-Include what you found, how to reproduce it, and the impact if you can. You should get a reply within a few days. Fixes are released as soon as they are ready, and you will be credited unless you prefer not to be.
+In your private report, include the affected version, steps to reproduce the problem and its impact. Remove API keys, tokens and personal data before sharing logs.
 
 ## Supported versions
 
@@ -12,4 +12,4 @@ Only the latest commit on `main` is supported. Fixes are not backported.
 
 ## Scope notes
 
-Outbox runs in your own Cloudflare account. Keep `ADMIN_TOKEN` secret (32 characters minimum), do not rotate `UNSUB_SECRET` unless you accept that old unsubscribe links stop working, and treat API keys (`ob_...`) like passwords. Attachment URLs are fetched only over https from public hosts.
+Orangepost runs in your own Cloudflare account. Keep `ADMIN_TOKEN` secret (32 characters minimum), do not rotate `UNSUB_SECRET` unless you accept that old unsubscribe links stop working, and treat API keys (`ob_...`) like passwords. Attachment URLs are fetched only over https from public hosts.

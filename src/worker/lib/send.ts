@@ -19,7 +19,7 @@ export interface SendContext {
   broadcastId?: string | null;
   /** Domain id an API key is scoped to (api_keys.domain_id); the From domain must match. */
   domainId?: string | null;
-  /** Outbox's own mail (pause alerts, setup and settings test sends): exempt from HARD_SUSPEND. */
+  /** Orangepost's own mail (pause alerts, setup and settings test sends): exempt from HARD_SUSPEND. */
   system?: boolean;
 }
 
@@ -92,7 +92,7 @@ export function validate(body: unknown): SendEmailInput {
 
 /**
  * HARD_SUSPEND=true and the account health level is Suspended: refuse transactional sends (not broadcasts, which the
- * launch gate and the cron pause already cover, and not Outbox's own `system` mail such as pause alerts).
+ * launch gate and the cron pause already cover, and not Orangepost's own `system` mail such as pause alerts).
  */
 async function assertNotHardSuspended(env: Env, ctx: SendContext): Promise<void> {
   if (env.HARD_SUSPEND !== "true" || ctx.system || ctx.broadcastId) return;
@@ -302,7 +302,7 @@ async function reserveDomainQuota(env: Env, from: string, marketing: boolean): P
 
 // ---------------------------------------------------------------- createEmail
 
-/** Validate, store and either send now or schedule. Returns the Outbox email id (Resend shape). */
+/** Validate, store and either send now or schedule. Returns the Orangepost email id (Resend shape). */
 export async function createEmail(env: Env, body: unknown, ctx: SendContext): Promise<{ id: string }> {
   const { id } = await createEmailDetailed(env, body, ctx);
   return { id };

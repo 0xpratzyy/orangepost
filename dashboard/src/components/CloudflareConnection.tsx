@@ -39,7 +39,7 @@ export function CloudflareConnection({ cf, onChange }: { cf: Conn; onChange: (ne
       <div className="text-[13px] leading-[1.5]" aria-live="polite">
         {cf.connected ? (
           <span className="flex items-start gap-2">
-            <Check size={14} weight="bold" className="text-accent flex-none mt-[3px]" />
+            <Check size={14} weight="bold" className="text-ok flex-none mt-[3px]" />
             <span className="min-w-0">
               Connected as <span className="font-medium text-fg">{cf.account_name ?? cf.account_id}</span>
               <span className="text-faint"> · </span>token <span className="mono text-fg-2">••••{cf.token_last4}</span>

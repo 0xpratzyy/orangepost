@@ -155,10 +155,10 @@ emails.get("/", async (c) => {
 emails.get("/metrics", async (c) => c.json(await emailMetrics(c.env, (k) => c.req.query(k), (k) => c.req.queries(k) ?? [])));
 
 emails.get("/:id/attachments", () => {
-  throw new ApiError(404, "not_found", "Retrieving sent attachments is not available in Outbox (attachment contents are not stored)");
+  throw new ApiError(404, "not_found", "Retrieving sent attachments is not available in Orangepost (attachment contents are not stored)");
 });
 emails.get("/:id/attachments/:attachmentId", () => {
-  throw new ApiError(404, "not_found", "Retrieving sent attachments is not available in Outbox (attachment contents are not stored)");
+  throw new ApiError(404, "not_found", "Retrieving sent attachments is not available in Orangepost (attachment contents are not stored)");
 });
 
 emails.get("/:id", async (c) => {
