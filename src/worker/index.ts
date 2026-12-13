@@ -5,6 +5,7 @@ import { handleEmailEventBatch, type CfEmailEvent } from "./consumers/events";
 import { handleWebhookBatch } from "./consumers/webhooks";
 import type { AppEnv, Env, WebhookJob } from "./env";
 import { ApiError, errorResponse } from "./errors";
+import { GraphValidationError } from "./lib/automations-graph";
 import { runCron } from "./lib/cron";
 import { handleInboundEmail } from "./lib/inbound";
 import { requestLogger } from "./lib/request-log";
@@ -12,10 +13,13 @@ import { learnPublicUrl } from "./lib/public-url";
 import { apiKeys } from "./routes/api-keys";
 import { assets, publicAssets } from "./routes/assets";
 import { audiences } from "./routes/audiences";
+import { automationsRoute } from "./routes/automations";
 import { broadcasts } from "./routes/broadcasts";
+import { chatgptPublicRoute, chatgptRoute } from "./routes/chatgpt";
 import { contactProperties } from "./routes/contact-properties";
 import { contacts } from "./routes/contacts";
 import { emails } from "./routes/emails";
+import { eventsRoute } from "./routes/events";
 import { logs } from "./routes/logs";
 import { receiving } from "./routes/receiving";
 import { usage } from "./routes/usage";
@@ -50,8 +54,9 @@ app.use("*", async (c, next) => {
 // Request log: records authenticated API calls after the response (waitUntil), see lib/request-log.ts.
 app.use("*", requestLogger);
 
-// Public routes: health, open/click tracking, hosted unsubscribe / preference page.
+// Public routes: health, open/click tracking, hosted unsubscribe / preference page, OAuth callback.
 app.get("/health", (c) => c.json({ ok: true, name: "outbox" }));
+app.route("/chatgpt/oauth", chatgptPublicRoute); // OpenAI Sign in with ChatGPT browser callback
 app.route("/t", tracking);
 app.route("/u", unsubscribePage);
 app.route("/a", publicAssets); // uploaded editor images, served to mail clients
@@ -61,7 +66,6 @@ app.use("/emails/*", auth);
 app.use("/emails", auth);
 app.use("/emails/*", async (c, next) => (c.req.method === "POST" && /^\/emails(\/batch)?\/?$/.test(c.req.path) ? next() : requireFullAccess(c, next)));
 app.use("/emails", async (c, next) => (c.req.method === "POST" ? next() : requireFullAccess(c, next)));
-
 // Every management prefix needs full access. Keep in sync with wrangler.jsonc assets.run_worker_first.
 const MANAGEMENT_PREFIXES = [
   "/api-keys",
@@ -69,6 +73,9 @@ const MANAGEMENT_PREFIXES = [
   "/stats",
   "/domains",
   "/broadcasts",
+  "/automations",
+  "/events",
+  "/chatgpt",
   "/audiences",
   "/contacts",
   "/segments",
@@ -96,6 +103,9 @@ app.route("/stats/setup", setup);
 app.route("/stats", stats);
 app.route("/domains", domains);
 app.route("/broadcasts", broadcasts);
+app.route("/automations", automationsRoute);
+app.route("/events", eventsRoute);
+app.route("/chatgpt", chatgptRoute);
 app.route("/audiences", audiences); // legacy aliases onto segments + contacts
 app.route("/contacts", contacts); // includes /contacts/imports, /:id/segments, /:id/topics
 app.route("/segments", segments);
@@ -125,6 +135,7 @@ app.notFound((c) =>
 );
 app.onError((err, c) => {
   if (err instanceof ApiError) return errorResponse(c, err);
+  if (err instanceof GraphValidationError) return errorResponse(c, new ApiError(422, "validation_error", err.message));
   console.error(err);
   return errorResponse(c, new ApiError(500, "application_error", "Internal server error"));
 });

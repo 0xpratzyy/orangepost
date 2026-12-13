@@ -1,16 +1,17 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState, type ComponentType, type ReactNode } from "react";
 import {
-  ArrowSquareOut, BookOpen, CaretDoubleLeft, GearSix, Moon, Sun, List as ListIcon, ListChecks, MagnifyingGlass, SignOut, X,
+  ArrowSquareOut, BookOpen, CaretDoubleLeft, GearSix, Moon, Sun, List as ListIcon, ListChecks, MagnifyingGlass, SignOut, Sparkle, X,
 } from "@phosphor-icons/react";
 import {
   broadcastsApi, settingsApi, signOut, useApi, useAuth,
-  type BroadcastListItem, type List, type SetupStatus, type Stats, type Webhook,
+  type BroadcastListItem, type ChatGptAppDef, type List, type SetupStatus, type Stats, type Webhook,
 } from "./api";
 import { href, navigate, useRoute } from "./router";
 import { CommandPalette, NAV, pushRecent } from "./CommandPalette";
 import { BrandMark, BrandTile } from "./components/Brand";
+import { ChatGptDock } from "./components/ChatGptDock";
 import { Skeleton, ErrorState, OfflineBand } from "./components/Feedback";
-import { Toaster } from "./components/Toast";
+import { Toaster, toast } from "./components/Toast";
 import { overlayOpen } from "./components/Overlay";
 import { replaceRoute } from "./components/query";
 import { PageHeader } from "./components/Layout";
@@ -38,6 +39,8 @@ const P = {
   Broadcasts: lazyPage(() => import("./pages/Broadcasts"), "Broadcasts"),
   BroadcastComposer: lazyPage(() => import("./pages/BroadcastComposer"), "BroadcastComposer"),
   BroadcastDetail: lazyPage(() => import("./pages/BroadcastDetail"), "BroadcastDetail"),
+  Automations: lazyPage(() => import("./pages/Automations"), "Automations"),
+  AutomationBuilder: lazyPage(() => import("./pages/AutomationBuilder"), "AutomationBuilder"),
   Templates: lazyPage(() => import("./pages/Templates"), "Templates"),
   TemplateDetail: lazyPage(() => import("./pages/TemplateDetail"), "TemplateDetail"),
   Audience: lazyPage(() => import("./pages/Audience"), "Audience"),
@@ -107,6 +110,9 @@ function useRouteElement(): { el: ReactNode; key: string } {
       if (s1 && s2 === "edit") return page(P.BroadcastComposer, { id: s1 }, `compose:${s1}`);
       if (s1) return page(P.BroadcastDetail, { id: s1 }, `broadcast:${s1}`);
       return page(P.Broadcasts);
+    case "automations":
+      if (s1) return page(P.AutomationBuilder, { id: s1 }, `automation:${s1}`);
+      return page(P.Automations);
     case "templates":
       return s1 ? page(P.TemplateDetail, { id: s1, edit: s2 === "edit" }, `template:${s1}`) : page(P.Templates);
     case "contacts":
@@ -200,19 +206,49 @@ function ThemeToggle({ rail }: { rail: boolean }) {
 function readRail() { try { return localStorage.getItem(RAIL_KEY) === "1"; } catch { return false; } }
 
 function Shell() {
-  const { segs } = useRoute();
+  const { segs, query } = useRoute();
   const path = segs.join("/");
   const active = segs[0] === "contacts" || segs[0] === "suppressions" ? "audience" : segs[0] ?? "";
-  // The broadcast composer is a full-screen editor: no sidebar or mobile header behind it.
+  // The broadcast composer and visual automation builder are full-screen editors: no sidebar or mobile header behind them.
   // The welcome flow is full-screen too.
-  const focus = (segs[0] === "broadcasts" && segs[2] === "edit") || segs[0] === "welcome";
+  const fullBleed = segs[0] === "automations" && Boolean(segs[1]);
+  const focus =
+    (segs[0] === "broadcasts" && segs[2] === "edit") ||
+    fullBleed ||
+    segs[0] === "welcome";
   const route = useRouteElement();
   const [rail, setRail] = useState(readRail);
   const [sheet, setSheet] = useState(false);
   const [palette, setPalette] = useState(false);
+  const [dockOpen, setDockOpen] = useState(false);
+  const [dockApp, setDockApp] = useState<ChatGptAppDef["id"] | null>(null);
   const pane = useRef<HTMLDivElement>(null);
   const data = useShellData();
   useOnboardingRedirect();
+
+  useEffect(() => {
+    const onOpen = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ open?: boolean; app?: ChatGptAppDef["id"] | null }>).detail;
+      if (detail?.app) setDockApp(detail.app);
+      setDockOpen(detail?.open ?? true);
+    };
+    window.addEventListener("orangepost:chatgpt", onOpen);
+    return () => window.removeEventListener("orangepost:chatgpt", onOpen);
+  }, []);
+
+  const cgParam = query.get("chatgpt");
+  const cgErr = query.get("chatgpt_error");
+  useEffect(() => {
+    if (cgParam === "connected") {
+      setDockOpen(true);
+      toast.success("Signed in with ChatGPT", { body: "Your ChatGPT plan is connected." });
+      replaceRoute("/");
+    } else if (cgErr) {
+      setDockOpen(true);
+      toast.error("ChatGPT sign-in failed", { body: cgErr });
+      replaceRoute("/");
+    }
+  }, [cgParam, cgErr]);
 
   useEffect(() => {
     const title = active === "welcome" ? "Welcome" : NAV.find(item => item.key === active)?.label;
@@ -224,7 +260,7 @@ function Shell() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [path]);
 
-  useShortcuts(() => setPalette((p) => !p));
+  useShortcuts(() => setPalette((p) => !p), () => setDockOpen((d) => !d));
   const closePalette = useCallback(() => setPalette(false), []);
   const toggleRail = () => setRail((c) => { try { localStorage.setItem(RAIL_KEY, c ? "0" : "1"); } catch { /* storage unavailable */ } return !c; });
 
@@ -242,22 +278,47 @@ function Shell() {
               <CaretDoubleLeft size={14} style={{ transform: rail ? "rotate(180deg)" : "none", transition: "transform var(--t-base) var(--ease)" }} />
             </button>
           </div>
-          <SidebarBody rail={rail} active={active} data={data} onSearch={() => setPalette(true)} />
+          <SidebarBody rail={rail} active={active} data={data} dockOpen={dockOpen} onToggleDock={() => setDockOpen((d) => !d)} onSearch={() => setPalette(true)} />
         </aside>}
 
-        <div ref={pane} className="pane flex-1 min-w-0 flex flex-col">
+        <div ref={pane} className="pane flex-1 min-w-0 flex flex-col relative">
           {!focus && <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between px-[var(--gut)] h-[52px] border-b border-line bg-side">
             <a href={href("/")} aria-label="Orangepost overview"><BrandMark /></a>
             <div className="flex items-center gap-1">
+              <button type="button" onClick={() => setDockOpen((d) => !d)} className="btn btn-ghost btn-icon" aria-label="ChatGPT"><Sparkle size={17} /></button>
               <button type="button" onClick={() => setPalette(true)} className="btn btn-ghost btn-icon" aria-label="Search"><MagnifyingGlass size={17} /></button>
               <button type="button" onClick={() => setSheet(true)} className="btn btn-ghost btn-icon" aria-label="Open menu"><ListIcon size={17} /></button>
             </div>
           </header>}
           <OfflineBand />
-          <main className="content min-w-0 flex-1 pb-16" key={route.key}>
+          <main className={fullBleed ? "min-w-0 flex-1 h-full overflow-hidden" : "content min-w-0 flex-1 pb-16"} key={route.key}>
             <Suspense fallback={<PageFallback />}>{route.el}</Suspense>
           </main>
+
+          {!focus && !dockOpen && (
+            <button
+              type="button"
+              onClick={() => setDockOpen(true)}
+              title="Open ChatGPT (⌘J)"
+              aria-label="Open ChatGPT"
+              className="hidden lg:inline-flex items-center gap-1.5 fixed right-6 bottom-6 z-40 h-[34px] pl-2.5 pr-3 rounded-full border border-line-strong bg-raised hover:border-[var(--accent-line)] text-[12.5px] font-medium text-fg transition-all"
+              style={{ boxShadow: "var(--shadow-pop)" }}
+            >
+              <Sparkle size={14} weight="fill" style={{ color: "var(--accent)" }} />
+              <span>ChatGPT</span>
+              <kbd className="kbd ml-0.5">⌘J</kbd>
+            </button>
+          )}
         </div>
+
+        {!focus && (
+          <ChatGptDock
+            open={dockOpen}
+            onClose={() => setDockOpen(false)}
+            routeSection={active}
+            requestedApp={dockApp}
+          />
+        )}
       </div>
 
       {sheet && (
@@ -268,7 +329,7 @@ function Shell() {
               <BrandMark />
               <button type="button" onClick={() => setSheet(false)} className="icon-btn" aria-label="Close menu"><X size={15} /></button>
             </div>
-            <SidebarBody rail={false} active={active} data={data} onSearch={() => { setSheet(false); setPalette(true); }} />
+            <SidebarBody rail={false} active={active} data={data} dockOpen={dockOpen} onToggleDock={() => { setSheet(false); setDockOpen((d) => !d); }} onSearch={() => { setSheet(false); setPalette(true); }} />
           </div>
         </div>
       )}
@@ -292,18 +353,19 @@ function useOnboardingRedirect() {
 /* ---------- keyboard: ⌘K, and g-e / g-b / g-c / n-b sequences ---------- */
 
 const SEQ: Record<string, string> = {
-  "g o": "/", "g e": "/emails", "g b": "/broadcasts", "g c": "/audience", "g t": "/templates", "g d": "/domains",
+  "g o": "/", "g e": "/emails", "g b": "/broadcasts", "g a": "/automations", "g c": "/audience", "g t": "/templates", "g d": "/domains",
   "g w": "/webhooks", "g k": "/api-keys", "g s": "/settings", "n b": "/broadcasts/new",
 };
 
-function useShortcuts(togglePalette: () => void) {
-  const cb = useRef(togglePalette);
-  cb.current = togglePalette;
+function useShortcuts(togglePalette: () => void, toggleDock: () => void) {
+  const cb = useRef({ togglePalette, toggleDock });
+  cb.current = { togglePalette, toggleDock };
   useEffect(() => {
     let prefix: string | null = null;
     let timer: number | undefined;
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); cb.current(); return; }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") { e.preventDefault(); cb.current.togglePalette(); return; }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "j") { e.preventDefault(); cb.current.toggleDock(); return; }
       if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
       const el = e.target as HTMLElement | null;
       if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
@@ -351,11 +413,11 @@ type ShellData = ReturnType<typeof useShellData>;
 
 // Suppressions sit under Audience (a tab there), Settings at the bottom. Everything stays in ⌘K.
 const GROUPS: { label: string | null; keys: string[] }[] = [
-  { label: null, keys: ["", "emails", "broadcasts", "templates", "audience", "domains"] },
+  { label: null, keys: ["", "emails", "broadcasts", "automations", "templates", "audience", "domains"] },
   { label: "Developers", keys: ["api-keys", "webhooks", "logs", "usage"] },
 ];
 
-function SidebarBody({ rail, active, data, onSearch }: { rail: boolean; active: string; data: ShellData; onSearch: () => void }) {
+function SidebarBody({ rail, active, data, dockOpen, onToggleDock, onSearch }: { rail: boolean; active: string; data: ShellData; dockOpen: boolean; onToggleDock: () => void; onSearch: () => void }) {
   const meta = (key: string): ReactNode => {
     if (key === "emails" && data.emailFails > 0) return <span className="nav-count-danger" title={`${data.emailFails} bounced, failed or complained in 24h`}>{data.emailFails}</span>;
     if (key === "webhooks" && data.webhookFails > 0) return <span className="nav-count-danger" title={`${data.webhookFails} failed deliveries in 24h`}>{data.webhookFails}</span>;
@@ -405,6 +467,10 @@ function SidebarBody({ rail, active, data, onSearch }: { rail: boolean; active: 
       </nav>
 
       <div className="mt-auto pt-6 flex flex-col gap-[1px]">
+        <button type="button" onClick={onToggleDock} className="nav-item" data-rail={rail || undefined} aria-pressed={dockOpen} title={rail ? "ChatGPT (⌘J)" : undefined}>
+          <Sparkle size={16} weight={dockOpen ? "fill" : "regular"} style={dockOpen ? { color: "var(--accent)" } : undefined} />
+          {!rail && <><span className="flex-1">ChatGPT</span><kbd className="kbd">⌘J</kbd></>}
+        </button>
         {data.setupTotal > 0 && data.setupDone < data.setupTotal && (
           <a href={href("/setup")} className="nav-item" data-rail={rail || undefined} aria-current={active === "setup" ? "page" : undefined} title={rail ? `Setup ${data.setupDone}/${data.setupTotal}` : undefined}>
             <ListChecks size={16} />

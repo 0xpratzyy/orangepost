@@ -10,12 +10,14 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#send-an-email">Send an email</a> ·
   <a href="#dashboard">Dashboard</a> ·
+  <a href="#automations">Automations</a> ·
+  <a href="#chatgpt-side-panel">ChatGPT</a> ·
   <a href="#api-reference">API reference</a> ·
   <a href="#differences-from-resend">Resend compatibility</a> ·
   <a href="./CONTRIBUTING.md">Contribute</a>
 </p>
 
-**Orangepost** is an open-source email API and dashboard that runs in your Cloudflare account. Send receipts and password resets from your app, schedule newsletters, and follow each message from the first API call to delivery.
+**Orangepost** is an open-source email API and dashboard that runs in your Cloudflare account. Send receipts and password resets from your app, schedule newsletters, and build follow-ups that respond to what each contact does.
 
 Already using the Resend SDK? Set `RESEND_BASE_URL` to your Worker URL and use an Orangepost API key. See the [SDK example](#using-the-resend-sdk) and [compatibility notes](#differences-from-resend).
 
@@ -123,6 +125,39 @@ Python works the same way: `pip install resend`, set `resend.api_key` and export
 
 [Sign in](docs/screenshots/login.png) · [Light dashboard](docs/screenshots/overview-light.png) · [Dark dashboard](docs/screenshots/overview.png)
 
+## Automations
+
+[Explore the builder in light and dark mode](https://orangepost.xyz/?view=automations#features)
+
+[![Activation workflow with a three-day wait and two branches](site/assets/automations-light.webp)](https://orangepost.xyz/?view=automations#features)
+
+Start with **Automations → New automation → Activation check-in**. A `user.created` event starts a three-day wait for `project.created` from the same contact. One branch updates the contact. The other sends a reminder when time runs out.
+
+1. Set the sender on each email step. Use **Test → Dry run** to check both the received and timeout paths. Simulations skip external calls, contact changes and mail delivery.
+2. Save and enable the workflow when ready. **Run live** executes the saved workflow with real side effects. **Send live event** runs all matching workflows and can wake waiting contacts.
+3. Open **Runs** to inspect the steps a contact took or cancel a pending run. Edits apply to new runs. Pausing stops new runs and wake-ups. Deadlines keep counting, and events during the pause are not replayed.
+
+Built-in triggers cover contact creation, updates and segment additions, plus email delivery, opens, clicks, bounces and incoming mail. Use **Events** to define a custom payload schema. For example, your server can start the recipe with this request once it is enabled.
+
+```bash
+curl "$RESEND_BASE_URL/events/send" \
+  -H "Authorization: Bearer $ORANGEPOST_FULL_ACCESS_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"event":"user.created","email":"alex@example.com","payload":{"plan":"free"}}'
+```
+
+Send `project.created` with the same email to take the activation branch. Every event submission can start a new run, so deduplicate retries in your app. The Worker checks delays and timeouts once per minute. Existing installs need [the usual upgrade](#deploying-and-upgrading) to apply D1 migration `0017_automations.sql`.
+
+## ChatGPT side panel
+
+[![Orangepost workflow list with a sample draft in the ChatGPT side panel](site/assets/assistant.webp)](https://orangepost.xyz/?view=assistant#features)
+
+Open **ChatGPT** from the sidebar or press **⌘J / Ctrl+J**. Draft a workflow, write an email, define an audience segment, review deliverability or ask a workspace question. Generated workflows start disabled. Review the steps, addresses and webhook destinations before enabling them.
+
+- **Optional setup.** Use `npx wrangler secret put OPENAI_API_KEY` on your Worker or save an API key in the panel settings. Worker secrets take precedence. OpenAI bills API usage separately. Automations work without AI.
+- **Data sharing.** Running a tool sends the prompt, relevant conversation or workflow context, and workspace metadata to OpenAI. This includes domain names, template subjects, segment names, event schemas, automation names and recent health statistics. Dashboard credentials are shared at workspace level and stored in D1. Prefer a Worker secret for the API key.
+- **ChatGPT plan access.** Hosted deployments need [OpenAI approval](https://developers.openai.com/siwc/token-sharing-open-source) and an eligible OAuth client. Register the exact callback shown in the panel and configure `OPENAI_OAUTH_CLIENT_ID` and, if required, `OPENAI_OAUTH_CLIENT_SECRET`. This connects the assistant. Dashboard authentication still uses Orangepost credentials.
+
 ## Why Orangepost
 
 - **One Cloudflare Worker.** D1 stores your messages, contacts and templates. Queues handle delivery events and webhook retries. Cloudflare Email Service sends and signs the mail.
@@ -182,7 +217,7 @@ These examples include the [Workers Paid](https://developers.cloudflare.com/work
 - Usage (`GET /usage`): 30 days of sent, delivered, bounced, complained and request counts, plus the current month.
 - Optional daily digest email to your admin address (off by default).
 - Alert email when a broadcast is paused.
-- Dashboard: Overview, Emails, Broadcasts, Templates, Audience (with suppressions), Domains, Webhooks, API keys, Logs, Usage, Settings, Setup, a first-run onboarding flow, and light and dark themes. Most product choices (send window, pacing, warmup, safety preset, pause rules, postal address, preference page, digest) are dashboard Settings with sensible defaults.
+- Dashboard: Overview, Emails, Broadcasts, Automations, Templates, Audience (with suppressions), Domains, Webhooks, API keys, Logs, Usage, Settings, Setup, a first-run onboarding flow, and light and dark themes. Most product choices (send window, pacing, warmup, safety preset, pause rules, postal address, preference page, digest) are dashboard Settings with sensible defaults.
 - API keys are `full_access` or `sending_access` (optionally scoped to one domain), stored hashed.
 
 
@@ -268,6 +303,26 @@ Compat: `R` matches a Resend endpoint, `X` is an Orangepost extension.
 | `POST /templates/:id/preview` | X | Render with variables |
 | `POST /assets`, `GET /assets`, `DELETE /assets/:id` | X | Editor image uploads |
 | `GET /a/:file` | X | Public image URL (no auth) |
+
+</details>
+
+<details>
+<summary><b>Automations, events and AI tools</b></summary>
+
+These endpoints require a full-access key. Keep it on your server.
+
+| Method and path | | Purpose |
+|---|---|---|
+| `GET /automations`, `POST /automations` | X | List workflows or create one with steps and connections |
+| `GET /automations/:id`, `PATCH /automations/:id`, `DELETE /automations/:id` | X | Inspect, edit, enable, pause or delete |
+| `POST /automations/:id/duplicate`, `POST /automations/:id/test` | X | Duplicate or test. Tests default to `dry_run: true` |
+| `GET /automations/:id/runs`, `GET /automations/:id/runs/:runId` | X | Execution history and step trace |
+| `POST /automations/:id/runs/:runId/cancel` | X | Cancel a run |
+| `GET /events`, `POST /events`, `GET /events/:name`, `PATCH /events/:name`, `DELETE /events/:name` | X | List triggers and manage custom event schemas |
+| `POST /events/send`, `GET /events/logs` | X | Dispatch a live custom event or inspect recent events |
+| `GET /chatgpt/status`, `POST /chatgpt/config`, `POST /chatgpt/disconnect` | X | List available tools and manage workspace AI settings |
+| `POST /chatgpt/apps/:appId/run` | X | Run one tool with a prompt |
+| `POST /chatgpt/mcp` | X | Experimental JSON-RPC tools for bearer-authenticated MCP clients. The `send_event` tool triggers live workflows |
 
 </details>
 

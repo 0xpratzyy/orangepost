@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL(".", import.meta.url));
 const target = "http://localhost:8787";
 // Dev proxy: keep in sync with assets.run_worker_first in wrangler.jsonc (every Worker route prefix; the SPA owns the rest).
-const paths = ["/emails", "/audiences", "/contacts", "/segments", "/topics", "/contact-properties", "/settings", "/logs", "/usage", "/broadcasts", "/templates", "/assets", "/suppressions", "/api-keys", "/webhooks", "/domains", "/stats", "/health", "/t/", "/u/", "/a/"];
+const paths = ["/automations", "/events", "/chatgpt", "/emails", "/audiences", "/contacts", "/segments", "/topics", "/contact-properties", "/settings", "/logs", "/usage", "/broadcasts", "/templates", "/assets", "/suppressions", "/api-keys", "/webhooks", "/domains", "/stats", "/health", "/t/", "/u/", "/a/"];
 
 export default defineConfig({
   root,

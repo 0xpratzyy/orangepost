@@ -41,6 +41,10 @@ const screens = {
     'Check a broadcast and choose when it goes out.'],
   'audience': ['Audience dashboard listing contacts and subscription status',
     'Organize contacts and see who is subscribed.'],
+  'automations': ['Workflow waiting for a first project, with a separate reminder branch after three days',
+    'Wait for a first project. Remind only the people who need it.'],
+  'assistant': ['ChatGPT side panel showing a draft workflow beside the automations list, using example data',
+    'Turn a prompt into a draft you can review and edit.'],
 };
 const tour = document.querySelector('.tour');
 const views = Object.keys(screens);
@@ -52,7 +56,8 @@ let pendingImage;
 let transition;
 
 function screenUrl(view, theme) {
-  return 'assets/' + view + (theme === 'light' ? '-light' : '') + '.png';
+  const extension = view === 'automations' || view === 'assistant' ? '.webp' : '.png';
+  return 'assets/' + view + (theme === 'light' ? '-light' : '') + extension;
 }
 
 async function showScreen() {
@@ -110,6 +115,14 @@ async function showScreen() {
 }
 choiceGroup('screen', showScreen);
 choiceGroup('theme', showScreen);
+function choosePreview(view) {
+  if (!views.includes(view)) return;
+  tour.querySelector('[data-screen="' + view + '"]').click();
+}
+for (const link of document.querySelectorAll('[data-preview]')) {
+  link.addEventListener('click', () => choosePreview(link.dataset.preview));
+}
+choosePreview(new URLSearchParams(location.search).get('view'));
 const preview = document.querySelector('dialog');
 document.querySelector('.screenshot').addEventListener('click', () => {
   const image = preview.querySelector('img');

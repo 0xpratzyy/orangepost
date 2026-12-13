@@ -51,6 +51,11 @@ export interface Env {
   HARD_SUSPEND?: string;
   /** Optional secret. A Cloudflare API token that lets the dashboard onboard sending domains. Wins over a token saved in Settings. */
   CF_API_TOKEN?: string;
+  /** Optional. OpenAI "Sign in with ChatGPT" OAuth client id (oaiapp_…) and optional secret. */
+  OPENAI_OAUTH_CLIENT_ID?: string;
+  OPENAI_OAUTH_CLIENT_SECRET?: string;
+  /** Optional OpenAI API key for in-product ChatGPT apps. */
+  OPENAI_API_KEY?: string;
 }
 
 export interface WebhookJob {

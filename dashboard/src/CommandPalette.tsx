@@ -1,12 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowElbowDownLeft, ClockCounterClockwise, Compass, Copy, EnvelopeSimple, GearSix, Globe, Key, Layout, LinkSimple, ListChecks, MagnifyingGlass,
-  Megaphone, PaperPlaneTilt, Plus, Prohibit, SquaresFour, UploadSimple, UserCircle, UsersThree, WebhooksLogo,
+  ArrowElbowDownLeft, ClockCounterClockwise, Compass, Copy, EnvelopeSimple, FlowArrow, GearSix, Globe, Key, Layout, LinkSimple, ListChecks, MagnifyingGlass,
+  Megaphone, PaperPlaneTilt, Plus, Prohibit, Sparkle, SquaresFour, UploadSimple, UserCircle, UsersThree, WebhooksLogo,
   ChartBar, Terminal,
   type Icon as PhIcon,
 } from "@phosphor-icons/react";
 import { api, type BroadcastListItem, type ContactListItem, type EmailList, type List } from "./api";
 import { navigate } from "./router";
+import { openChatGptDock } from "./components/ChatGptDock";
 import { toast } from "./components/Toast";
 
 /* ---------- destinations (shared with the shell) ---------- */
@@ -17,6 +18,7 @@ export const NAV: NavDest[] = [
   { to: "/", key: "", label: "Overview", Icon: SquaresFour, words: "home dashboard stats", kbd: "G O" },
   { to: "/emails", key: "emails", label: "Emails", Icon: EnvelopeSimple, words: "send messages inbound received inbox", kbd: "G E" },
   { to: "/broadcasts", key: "broadcasts", label: "Broadcasts", Icon: Megaphone, words: "campaigns marketing newsletter", kbd: "G B" },
+  { to: "/automations", key: "automations", label: "Automations", Icon: FlowArrow, words: "workflows triggers actions conditions delays events drip if this then that", kbd: "G A" },
   { to: "/templates", key: "templates", label: "Templates", Icon: Layout, words: "html layouts" },
   { to: "/audience", key: "audience", label: "Audience", Icon: UsersThree, words: "audience segments topics properties", kbd: "G C" },
   { to: "/suppressions", key: "suppressions", label: "Suppressions", Icon: Prohibit, words: "bounces complaints blocklist" },
@@ -34,7 +36,7 @@ export const NAV: NavDest[] = [
 interface Recent { path: string; label: string }
 let recent: Recent[] = [];
 const LABEL: Record<string, string> = {
-  emails: "Email", broadcasts: "Broadcast", templates: "Template", domains: "Domain", webhooks: "Webhook", audience: "Contact", contacts: "Contact",
+  emails: "Email", broadcasts: "Broadcast", automations: "Automation", templates: "Template", domains: "Domain", webhooks: "Webhook", audience: "Contact", contacts: "Contact",
 };
 
 /** Called by the shell on navigation; keeps the last 5 detail pages. */
@@ -123,6 +125,8 @@ export function CommandPalette({ onClose }: { onClose: () => void }) {
     };
     const actions: Item[] = ([
       { id: "a-broadcast", group: "Actions", label: "New broadcast", hint: "N B", Icon: Plus, run: go("/broadcasts/new") },
+      { id: "a-automation", group: "Actions", label: "New automation", Icon: FlowArrow, run: go("/automations") },
+      { id: "a-apps", group: "Actions", label: "Open ChatGPT side panel", hint: "⌘J", Icon: Sparkle, run: () => { onClose(); openChatGptDock(); } },
       { id: "a-import", group: "Actions", label: "Import contacts", Icon: UploadSimple, run: go("/audience/import") },
       { id: "a-key", group: "Actions", label: "Create API key", Icon: Key, run: go("/api-keys?new=1") },
       { id: "a-webhook", group: "Actions", label: "Add webhook", Icon: WebhooksLogo, run: go("/webhooks?new=1") },

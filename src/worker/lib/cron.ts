@@ -1,4 +1,5 @@
 import type { Env } from "../env";
+import { processDueAutomations, pruneEventLogs } from "./automations";
 import { abortBroadcast, pauseBroadcast, processBroadcasts, promoteScheduledBroadcasts, reapStuckRecipients } from "./broadcasts";
 import { processImports } from "./contacts";
 import { sendDailyDigest } from "./digest";
@@ -32,6 +33,7 @@ export async function runCron(env: Env, scheduledTime: number = Date.now()): Pro
     ["promoteScheduledBroadcasts", () => promoteScheduledBroadcasts(env)],
     ["reapStuckRecipients", () => reapStuckRecipients(env)],
     ["processBroadcasts", async () => processBroadcasts(env, await getPublicUrl(env))],
+    ["processDueAutomations", () => processDueAutomations(env)],
     ["processImports", () => processImports(env)],
   ];
   if (minute % 15 === 0) {
@@ -159,6 +161,7 @@ async function dailyMaintenance(env: Env, at: number): Promise<Record<string, un
     ["abortedPaused", () => abortStalePausedBroadcasts(env, at)],
     ["expiredIdempotencyKeys", () => expireIdempotencyKeys(env, at)],
     ["requestLogs", () => pruneRequestLogs(env, at)],
+    ["eventLogs", () => pruneEventLogs(env, at)],
   ];
   for (const [name, fn] of tasks) {
     try {

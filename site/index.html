@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Orangepost — Email on your own Cloudflare account</title>
-  <meta name="description" content="Send transactional email and broadcasts from your own Cloudflare account. An open-source email API and dashboard that work with the Resend SDK.">
+  <meta name="description" content="Send transactional email, run broadcasts and automate follow-ups from your own Cloudflare account. An open-source email API and dashboard that work with the Resend SDK.">
   <link rel="canonical" href="https://orangepost.xyz/">
   <meta property="og:url" content="https://orangepost.xyz/">
   <meta property="og:type" content="website">
@@ -89,7 +89,7 @@
     <header class="hero">
       <div class="sky" aria-hidden="true"></div>
       <h1>Your email. <span>Your infrastructure.</span></h1>
-      <p>Send transactional emails and broadcasts from your own Cloudflare account. Open source and Resend-compatible.</p>
+      <p>Send emails, run broadcasts and automate follow-ups on your own Cloudflare account. Open source and Resend-compatible.</p>
       <div class="actions">
         <a class="button dark" href="https://deploy.workers.cloudflare.com/?url=https://github.com/0xpratzyy/orangepost"><svg class="cloud" aria-hidden="true"><use href="#cloud"/></svg>Deploy to Cloudflare</a>
         <a class="button light" href="https://github.com/0xpratzyy/orangepost"><svg aria-hidden="true"><use href="#github"/></svg>View on GitHub</a>
@@ -109,6 +109,8 @@
           <button aria-pressed="true" data-screen="overview">Overview</button>
           <button aria-pressed="false" data-screen="composer-send">Broadcasts</button>
           <button aria-pressed="false" data-screen="audience">Audience</button>
+          <button aria-pressed="false" data-screen="automations">Automations</button>
+          <button aria-pressed="false" data-screen="assistant">ChatGPT</button>
         </div>
         <p id="caption" aria-live="polite">Track delivery, bounces and domain reputation in one place.</p>
         <div class="tour-theme" role="group" aria-label="Dashboard theme">
@@ -163,6 +165,14 @@
       </div>
       <div class="list">
         <details open>
+          <summary>Automations</summary>
+          <p>Give new signups three days to create a project. If they do, mark them active. Otherwise, send a reminder. Build both paths visually and test them without sending mail. <a href="#features" data-preview="automations">See the workflow ↗</a></p>
+        </details>
+        <details>
+          <summary>ChatGPT side panel</summary>
+          <p>Describe a follow-up in plain English, then review the steps in the builder. You can also draft emails, define segments and check deliverability. Bring your own OpenAI API key. <a href="#features" data-preview="assistant">See the assistant ↗</a></p>
+        </details>
+        <details>
           <summary>Broadcasts</summary>
           <p>Schedule a campaign inside a sending window. Increase volume day by day and pause automatically if bounces or complaints cross your limits.</p>
         </details>
@@ -176,7 +186,7 @@
     <section id="pricing" class="wrap block">
       <div class="heading">
         <h2>What does <br>it cost?</h2>
-        <p>Orangepost is free under the MIT license. You pay Cloudflare directly for the infrastructure you use.</p>
+        <p>Orangepost is free under the MIT license. You pay Cloudflare for infrastructure. Optional OpenAI API usage is billed separately.</p>
       </div>
       <div class="invoice">
         <div>
@@ -239,6 +249,8 @@ npm run setup</code></pre>
       </div>
       <ul class="mail" aria-label="Explore Orangepost">
         <li><a href="#features"><strong>Dashboard</strong><span><b>How did your campaign do?</b> <i>Check deliveries and bounces</i></span></a></li>
+        <li><a href="#features" data-preview="automations"><strong>Automations</strong><span><b>Who needs a follow-up?</b> <i>Branch on a customer action</i></span></a></li>
+        <li><a href="#features" data-preview="assistant"><strong>ChatGPT</strong><span><b>A first draft for review</b> <i>Describe a workflow in your own words</i></span></a></li>
         <li><a href="#sdk"><strong>API demo</strong><span><b>Your first delivery</b> <i>Try a send with TypeScript or cURL</i></span></a></li>
         <li><a href="#pricing"><strong>Pricing</strong><span><b>Monthly statement</b> <i>Estimate your Cloudflare bill</i></span></a></li>
         <li><a href="#deploy"><strong>Quick start</strong><span><b>Connect your domain</b> <i>Set up your Worker and queues</i></span></a></li>

@@ -831,3 +831,259 @@ export const receivedApi = {
   getPath: (id: string) => `/emails/receiving/${enc(id)}`,
   get: (id: string) => get<ReceivedEmail>(receivedApi.getPath(id)),
 };
+
+/* ---------- automations & events (Resend-compatible) ---------- */
+
+export type StepType =
+  | "trigger"
+  | "send_email"
+  | "delay"
+  | "wait_for_event"
+  | "condition"
+  | "add_to_segment"
+  | "remove_from_segment"
+  | "contact_update"
+  | "contact_delete"
+  | "webhook";
+
+export type ConnectionType = "default" | "condition_met" | "condition_not_met" | "event_received" | "timeout";
+
+export type ConditionOperator =
+  | "eq" | "neq" | "contains" | "not_contains" | "starts_with" | "ends_with"
+  | "gt" | "gte" | "lt" | "lte" | "exists" | "not_exists" | "in" | "not_in";
+
+export interface ConditionRule {
+  type: "rule";
+  field: string;
+  operator: ConditionOperator;
+  value?: string | number | boolean | string[];
+}
+export interface ConditionGroup {
+  type: "and" | "or";
+  rules: ConditionNode[];
+}
+export type ConditionNode = ConditionRule | ConditionGroup;
+
+export interface AutomationStep {
+  key: string;
+  type: StepType;
+  label?: string;
+  config: Record<string, any>;
+}
+
+export interface AutomationConnection {
+  from: string;
+  to: string;
+  type: ConnectionType;
+}
+
+export interface AutomationStats {
+  total: number;
+  active: number;
+  completed: number;
+  failed: number;
+  last_run_at: string | null;
+}
+
+export interface AutomationListItem {
+  object: "automation";
+  id: string;
+  name: string;
+  description: string | null;
+  status: "enabled" | "disabled";
+  trigger_event: string;
+  step_count: number;
+  step_types: StepType[];
+  stats: AutomationStats;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Automation extends AutomationListItem {
+  steps: AutomationStep[];
+  connections: AutomationConnection[];
+}
+
+export interface AutomationInput {
+  name: string;
+  description?: string | null;
+  status?: "enabled" | "disabled";
+  steps: AutomationStep[];
+  connections: AutomationConnection[];
+}
+
+export interface AutomationRun {
+  object: "automation_run";
+  id: string;
+  automation_id: string;
+  contact_id: string | null;
+  contact_email: string;
+  trigger_event: string;
+  trigger_payload: Record<string, unknown>;
+  status: "running" | "waiting" | "completed" | "failed" | "canceled";
+  current_step_key: string | null;
+  waiting_event: string | null;
+  resume_at: string | null;
+  error: string | null;
+  started_at: string;
+  completed_at: string | null;
+  updated_at: string;
+}
+
+export interface AutomationRunStep {
+  id: string;
+  step_key: string;
+  step_type: StepType;
+  status: "running" | "waiting" | "completed" | "failed" | "skipped";
+  branch_taken: ConnectionType | null;
+  output: Record<string, unknown> | null;
+  error: string | null;
+  started_at: string;
+  completed_at: string | null;
+}
+
+export interface AutomationRunDetail extends AutomationRun {
+  steps: AutomationRunStep[];
+}
+
+export interface SimulationStep {
+  step_key: string;
+  step_type: StepType;
+  status: "completed" | "waiting" | "skipped" | "failed";
+  branch_taken?: ConnectionType | null;
+  summary: string;
+  output?: Record<string, unknown>;
+  error?: string;
+}
+
+export interface SimulationResult {
+  dry_run: boolean;
+  trigger_matched?: boolean;
+  status?: "completed" | "waiting" | "skipped" | "failed";
+  steps?: SimulationStep[];
+  runs_triggered?: string[];
+  runs_resumed?: string[];
+}
+
+export interface CustomEvent {
+  object: "event";
+  id: string;
+  name: string;
+  description: string | null;
+  schema: Record<string, "string" | "number" | "boolean" | "date"> | null;
+  fires_30d?: number;
+  automations_count?: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface SystemEventMeta {
+  name: string;
+  label: string;
+  category: "contacts" | "emails";
+  description: string;
+  automations_count?: number;
+  fields: { key: string; type: "string" | "number" | "boolean" | "date"; example: string | number | boolean }[];
+}
+
+export interface EventsListResponse extends List<CustomEvent> {
+  system_events: SystemEventMeta[];
+}
+
+export interface EventLog {
+  object: "event_log";
+  id: string;
+  event: string;
+  source: "api" | "system" | "test";
+  contact_id: string | null;
+  contact_email: string | null;
+  payload: Record<string, unknown>;
+  runs_triggered: number;
+  runs_resumed: number;
+  created_at: string;
+}
+
+export const automationsApi = {
+  listPath: (p: { status?: "enabled" | "disabled" } = {}) => `/automations${qs(p)}`,
+  list: (p: { status?: "enabled" | "disabled" } = {}) => get<List<AutomationListItem>>(automationsApi.listPath(p)),
+  getPath: (id: string) => `/automations/${enc(id)}`,
+  get: (id: string) => get<Automation>(automationsApi.getPath(id)),
+  create: (body: AutomationInput) => post<Automation>("/automations", body),
+  update: (id: string, body: Partial<AutomationInput>) => patch<Automation>(`/automations/${enc(id)}`, body),
+  remove: (id: string) => del<Deleted>(`/automations/${enc(id)}`),
+  duplicate: (id: string) => post<Automation>(`/automations/${enc(id)}/duplicate`),
+  test: (
+    id: string,
+    body: {
+      email: string;
+      payload?: Record<string, unknown>;
+      dry_run?: boolean;
+      fast_forward?: boolean;
+      wait_outcome?: "event_received" | "timeout";
+      steps?: AutomationStep[];
+      connections?: AutomationConnection[];
+    },
+  ) => post<SimulationResult>(`/automations/${enc(id)}/test`, body),
+  runsPath: (id: string, p: Page & { status?: string } = {}) => `/automations/${enc(id)}/runs${qs(p)}`,
+  run: (id: string, runId: string) => get<AutomationRunDetail>(`/automations/${enc(id)}/runs/${enc(runId)}`),
+  cancelRun: (id: string, runId: string) => post<AutomationRun>(`/automations/${enc(id)}/runs/${enc(runId)}/cancel`),
+};
+
+export const eventsApi = {
+  listPath: () => "/events",
+  list: () => get<EventsListResponse>("/events"),
+  create: (body: { name: string; description?: string | null; schema?: Record<string, "string" | "number" | "boolean" | "date"> | null }) =>
+    post<CustomEvent>("/events", body),
+  update: (name: string, body: { description?: string | null; schema?: Record<string, "string" | "number" | "boolean" | "date"> | null }) =>
+    patch<CustomEvent>(`/events/${enc(name)}`, body),
+  remove: (name: string) => del<Deleted>(`/events/${enc(name)}`),
+  send: (body: { event: string; email?: string; contact_id?: string; payload?: Record<string, unknown> }) =>
+    post<{ id: string; event: string; email: string | null; runs_triggered: string[]; runs_resumed: string[] }>("/events/send", body),
+  logsPath: (p: Page & { event?: string } = {}) => `/events/logs${qs(p)}`,
+};
+
+/* ---------- Sign in with ChatGPT & In-Product AI Apps Platform ---------- */
+
+export interface ChatGptAppDef {
+  id: "workflow-architect" | "email-writer" | "segment-builder" | "deliverability-lab" | "workspace-copilot";
+  name: string;
+  tagline: string;
+  category: "Automations" | "Content" | "Audience" | "Deliverability" | "Assistant";
+  placeholder: string;
+  starters: string[];
+}
+
+export interface ChatGptStatus {
+  connected: boolean;
+  mode: "oauth" | "api_key" | null;
+  oauth_configured: boolean;
+  client_id: string | null;
+  client_id_raw: string | null;
+  client_id_source: "secret" | "dashboard" | null;
+  has_client_secret: boolean;
+  api_key_last4: string | null;
+  api_key_source: "secret" | "dashboard" | null;
+  redirect_uri: string;
+  issuer: string;
+  scopes: string[];
+  profile: { sub?: string | null; name?: string | null; email?: string | null; picture?: string | null; plan?: string | null } | null;
+  connected_at: string | null;
+  expires_at: string | null;
+  has_refresh_token: boolean;
+  model: string;
+  models: { id: string; label: string; hint: string }[];
+  apps: ChatGptAppDef[];
+}
+
+export const chatgptApi = {
+  statusPath: () => "/chatgpt/status",
+  status: () => get<ChatGptStatus>("/chatgpt/status"),
+  saveConfig: (body: { client_id?: string | null; client_secret?: string | null; model?: string | null; api_key?: string | null }) =>
+    post<ChatGptStatus>("/chatgpt/config", body),
+  startOAuth: () => post<{ authorize_url: string; redirect_uri: string }>("/chatgpt/oauth/start"),
+  disconnect: (clearApiKey = false) => post<ChatGptStatus>("/chatgpt/disconnect", { clear_api_key: clearApiKey }),
+  runApp: (
+    appId: ChatGptAppDef["id"],
+    body: { prompt: string; history?: { role: "user" | "assistant"; content: string }[]; model?: string; extra_context?: Record<string, unknown> },
+  ) => post<Record<string, any>>(`/chatgpt/apps/${enc(appId)}/run`, body),
+};

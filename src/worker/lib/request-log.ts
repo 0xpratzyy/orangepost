@@ -62,6 +62,8 @@ async function readLimited(r: Request | Response): Promise<string | null> {
  * with the admin token (the dashboard polling; API-key calls and every write are kept).
  */
 export const requestLogger = createMiddleware<AppEnv>(async (c, next) => {
+  // Keep prompts, connection details and workflow webhook headers out of the API log.
+  if (/^\/(chatgpt|automations)(?:\/|$)/.test(c.req.path)) return next();
   const started = Date.now();
   const path = new URL(c.req.url).pathname;
   const method = c.req.method;

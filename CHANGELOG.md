@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Added a visual automation builder with four starting points, custom events, branches, delays, event waits, dry runs and execution history. Apply D1 migration `0017_automations.sql` when upgrading.
+- Added an optional ChatGPT side panel for workflows, email drafts, audience segments, deliverability and workspace questions.
+- Added light and dark walkthroughs of Automations and the assistant to the website.
+
 - Renamed to Orangepost. The Worker, D1 database, queues, `ob_` key prefix and migrations keep the `outbox` name, so existing deployments upgrade in place.
 - Updated the dashboard, sign-in page, onboarding, favicons and email preferences with the Orangepost envelope mark and orange palette.
 - Added a README quick start, light and dark screenshots, cost estimates, issue forms and a pull request template.

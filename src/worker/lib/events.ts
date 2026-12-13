@@ -149,6 +149,37 @@ export async function recordEvent(
   } catch (e) {
     console.error("webhook fan-out failed", type, email.id, e);
   }
+
+  // Built-in automation triggers for key email lifecycle events (non-machine opens, clicks, delivered, bounced).
+  if (type === "email.delivered" || type === "email.opened" || type === "email.clicked" || type === "email.bounced") {
+    const machine = type === "email.opened" && Boolean((opts.data?.open as { machine?: boolean } | undefined)?.machine);
+    if (!machine) {
+      const recipient = opts.recipient ?? json<string[]>(email.to_addrs, [])[0] ?? null;
+      if (recipient) {
+        try {
+          const { dispatchSystemEvent } = await import("./automations");
+          const click = opts.data?.click as { link?: string } | undefined;
+          const bounce = opts.data?.bounce as { type?: string } | undefined;
+          await dispatchSystemEvent(env, type, {
+            // Lifecycle events from a workflow may satisfy waits, but must not recursively launch workflows.
+            resumeOnly: email.idempotency_key?.startsWith("auto:"),
+            email: recipient,
+            payload: {
+              email_id: email.id,
+              subject: email.subject,
+              from: email.from_addr,
+              ...(email.broadcast_id ? { broadcast_id: email.broadcast_id } : {}),
+              ...(email.template_id ? { template_id: email.template_id } : {}),
+              ...(click?.link ? { link: click.link } : {}),
+              ...(bounce?.type ? { bounce_type: bounce.type } : {}),
+            },
+          });
+        } catch (e) {
+          console.error("automation trigger failed", type, email.id, e);
+        }
+      }
+    }
+  }
   return true;
 }
 
@@ -181,6 +212,25 @@ export async function emitWebhook(env: Env, type: EventType | string, data: Reco
     await fanOut(env, type, { type, created_at: at, data });
   } catch (e) {
     console.error("emitWebhook failed", type, e);
+  }
+  if (type === "contact.created" || type === "contact.updated" || type === "email.received") {
+    try {
+      const { dispatchSystemEvent } = await import("./automations");
+      const email =
+        type === "email.received"
+          ? typeof data.from === "string"
+            ? data.from.match(/<([^>]+)>/)?.[1] ?? data.from
+            : null
+          : typeof data.email === "string"
+            ? data.email
+            : null;
+      const contactId = type !== "email.received" && typeof data.id === "string" ? data.id : null;
+      if (email || contactId) {
+        await dispatchSystemEvent(env, type, { email, contactId, payload: data });
+      }
+    } catch (e) {
+      console.error("automation system event failed", type, e);
+    }
   }
 }
 

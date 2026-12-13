@@ -268,7 +268,16 @@ contacts.get("/:id/segments", async (c) => {
 contacts.post("/:id/segments/:segmentId", async (c) => {
   const row = await requireContact(c.env, c.req.param("id"));
   const [segmentId] = await assertSegments(c.env, [c.req.param("segmentId")]);
-  await c.env.DB.prepare("INSERT OR IGNORE INTO contact_segments (contact_id, segment_id, created_at) VALUES (?, ?, ?)").bind(row.id, segmentId, now()).run();
+  const res = await c.env.DB.prepare("INSERT OR IGNORE INTO contact_segments (contact_id, segment_id, created_at) VALUES (?, ?, ?)").bind(row.id, segmentId, now()).run();
+  if (res.meta.changes) {
+    const seg = await c.env.DB.prepare("SELECT name FROM segments WHERE id = ?").bind(segmentId).first<{ name: string }>();
+    const { dispatchSystemEvent } = await import("../lib/automations");
+    await dispatchSystemEvent(c.env, "contact.added_to_segment", {
+      email: row.email,
+      contactId: row.id,
+      payload: { segment_id: segmentId, segment_name: seg?.name ?? "" },
+    });
+  }
   return c.json({ object: "contact_segment", contact_id: row.id, segment_id: segmentId });
 });
 
