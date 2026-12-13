@@ -7,8 +7,6 @@
 #deploy{--dot:#6f1e0025;background:var(--stock),var(--orange)}
 .invoice{--dot:#4a32150c;background:var(--stock),#f0ede4}
 .receipt{--dot:#79563419;background:var(--stock),#fffdf7}
-.receipt:not(:has(.event)) #events{margin:auto 0}
-.receipt:not(:has(.event)) .imprint{display:none}
 
 /* The two folds share the same seam. The animation on the wrapper
    also releases the page if the deferred script fails to load. */
@@ -156,3 +154,37 @@ footer button,.signoff a{gap:8px}
 @media(prefers-reduced-motion:reduce){
   .intro .splash,.replay{display:none}
 }
+
+/* Mail press. All moving offsets use the same projection as the drawing. */
+#press{width:min(100%,390px);aspect-ratio:540/294;align-self:center;margin:auto 0;padding:4px 0 16px;box-sizing:content-box}
+#press svg{width:100%;height:auto;--top:#fffdf5;--side:#cec9ba;--edge:#302e29}
+#press .graphite{--top:#474640;--side:#302f2c}
+#press .steel{--top:#e1dfd6;--side:#aaa99e}
+#press .belt{--top:#68665f;--side:#484640}
+#press .orange{--top:#ff782e;--side:#ff601f}
+#press .paper{--top:white;--side:#dedbce}
+#press .iso-fill{fill:var(--side)}
+#press .iso-top{fill:var(--top)}
+#press .iso-shade{fill:#19181408}
+#press [data-shade="0"],#press [data-shade="1"]{fill:#19181429}
+#press .iso-line{stroke:var(--edge);fill:none;stroke-width:1.15;stroke-linejoin:round}
+#press .iso-crease,#press .iso-bevel{stroke-width:.65;opacity:.55}
+#press .belt .iso-line{stroke-width:.6}
+#press .letter{transform:translate(var(--input))}
+#press .postmark{opacity:0}
+#press .sent,#press .arrived{fill:#56534c}
+#press.running .letter{transform:translate(var(--output));animation:feed 1.4s var(--ease) both}
+#press.running .ram{animation:stamp 1.4s var(--ease)}
+#press.running .postmark{opacity:1;animation:ink .7s step-end}
+#press.running .sent,#press.running .arrived{fill:#ff7834;transition:fill .01s .2s}
+#press.running .arrived{transition-delay:1.39s}
+@keyframes feed{
+  0%,14%{transform:translate(var(--input))}
+  40%,65%{transform:translate(0,0)}
+  100%{transform:translate(var(--output))}
+}
+@keyframes stamp{
+  0%,40%,65%,100%{transform:translateY(0)}
+  50%,54%{transform:translate(var(--contact))}
+}
+@keyframes ink{from{opacity:0}to{opacity:1}}

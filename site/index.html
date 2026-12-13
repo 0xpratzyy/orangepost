@@ -39,6 +39,7 @@
       }
     } catch { /* Storage disabled. Go straight to the page. */ }
   </script>
+  <script defer src="assets/press.js"></script>
   <script defer src="site.js"></script>
 </head>
 <body id="top">
@@ -133,17 +134,21 @@
           <ol id="events" aria-live="polite">
             <li>Run the example to follow an email from the API to the inbox.</li>
           </ol>
-          <div class="imprint" aria-hidden="true">Delivered</div>
+          <div id="press" aria-hidden="true"></div>
           <small>Runs locally. No email is sent.</small>
         </div>
       </div>
       <a class="textlink" href="https://github.com/0xpratzyy/orangepost#api-reference">Read the API reference <svg aria-hidden="true"><use href="#external"/></svg></a>
     </section>
 
-    <section class="wrap block tools" aria-label="Email features">
+    <section id="broadcasts" class="wrap block tools" aria-label="Email features">
       <div>
         <h2>Beyond the <br>send button.</h2>
-        <img src="assets/postage.svg" width="280" height="236" alt="" loading="lazy">
+        <figure class="walkthrough">
+          <video width="832" height="496" muted playsinline preload="none" poster="assets/schedule.png"
+            src="assets/schedule.mp4" aria-label="Scheduling a broadcast for tomorrow at 9am"></video>
+          <figcaption>Schedule a broadcast <button hidden type="button" id="playback">Play demo</button></figcaption>
+        </figure>
       </div>
       <div class="list">
         <details open>

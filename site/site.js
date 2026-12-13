@@ -174,26 +174,28 @@ for (const button of document.querySelectorAll('[data-copy]')) {
 
 // A local walkthrough. No requests, addresses or credentials leave the page.
 const steps = [
-  ['POST /emails', '200 OK'],
-  ['email.sent', '+ 0.2s'],
-  ['email.delivered', '+ 1.4s'],
+  ['POST /emails', '200 OK', 0],
+  ['email.sent', '+ 0.2s', 200],
+  ['email.delivered', '+ 1.4s', 1200],
 ];
 const run = byId('run');
 run.addEventListener('click', async () => {
   const events = byId('events');
   run.disabled = true;
   events.replaceChildren();
-  events.parentElement.classList.remove('delivered');
-  for (const [name, status] of steps) {
+  const press = byId('press');
+  press.classList.remove('running');
+  void press.offsetWidth; // Reset the press before replaying the same animation.
+  press.classList.add('running');
+  for (const [name, status, delay] of steps) {
+    if (delay && !reducedMotion.matches) await new Promise(resolve => setTimeout(resolve, delay));
     const entry = document.createElement('li');
     const result = document.createElement('span');
     result.textContent = status;
     entry.className = 'event';
     entry.append(name, result);
     events.append(entry);
-    if (!reducedMotion.matches) await new Promise(resolve => setTimeout(resolve, 480));
   }
-  events.parentElement.classList.add('delivered');
   run.firstChild.textContent = 'Run again ';
   run.disabled = false;
 });
@@ -209,20 +211,35 @@ function estimate() {
 volume.addEventListener('input', estimate);
 estimate();
 
-if ('IntersectionObserver' in window && !reducedMotion.matches) {
-  const stamps = new IntersectionObserver(entries => {
-    for (const entry of entries) {
-      if (!entry.isIntersecting || reducedMotion.matches) continue;
-      const stamp = entry.target;
-      stamp.animate([
-        { opacity: 0, transform: 'translateY(-14px) scale(1.35) rotate(-25deg)' },
-        { opacity: 1, transform: 'scale(.93) rotate(-15deg)', offset: .65 },
-        { opacity: 1, transform: 'scale(1) rotate(-17deg)' },
-      ], { duration: 480, easing: 'ease-out' });
-      stamps.unobserve(stamp);
+// Play once when the scheduling walkthrough is visible. A manual pause sticks.
+const schedule = document.querySelector('.walkthrough video');
+const playback = byId('playback');
+let autoPlay = !reducedMotion.matches;
+function playSchedule() {
+  schedule.play().catch(() => { playback.textContent = 'Play demo'; });
+}
+if (schedule.canPlayType('video/mp4')) {
+  playback.hidden = false;
+  schedule.addEventListener('play', () => { playback.textContent = 'Pause demo'; });
+  schedule.addEventListener('pause', () => { playback.textContent = schedule.ended ? 'Replay demo' : 'Play demo'; });
+  schedule.addEventListener('ended', () => { autoPlay = false; });
+  playback.addEventListener('click', () => {
+    autoPlay = false;
+    if (schedule.paused) playSchedule();
+    else schedule.pause();
+  });
+  reducedMotion.addEventListener('change', () => {
+    if (reducedMotion.matches) {
+      autoPlay = false;
+      schedule.pause();
     }
-  }, { threshold: .5 });
-  stamps.observe(document.querySelector('.tools img'));
+  });
+  if ('IntersectionObserver' in window) {
+    new IntersectionObserver(([entry]) => {
+      if (entry.intersectionRatio < .6) schedule.pause();
+      else if (autoPlay) playSchedule();
+    }, { threshold: .6 }).observe(schedule);
+  }
 }
 
 // Fold away the intro as soon as someone starts navigating.
