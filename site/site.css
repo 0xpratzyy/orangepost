@@ -61,14 +61,6 @@ h1{font-size:min(8.65vw,136px);font-weight:775;line-height:.96;letter-spacing:-.
 @keyframes fly{0%,100%{transform:translateY(1%) rotate(-2deg)}50%{transform:translateY(-4%) rotate(2deg)}}
 .hero p{font-size:clamp(18px,1.5vw,22px);max-width:29em;margin:32px auto 0;color:#48463e;letter-spacing:-.024em;line-height:1.45;text-wrap:balance}
 .actions{justify-content:center;gap:12px;margin-top:30px}
-.flight,.postage{position:absolute;pointer-events:none;height:auto}
-.flight{
-  width:15%;left:5.5%;bottom:17%;transform:rotate(-12deg);
-  filter:drop-shadow(0 13px 8px #73300c22);
-  animation:glide 7s ease-in-out infinite;
-}
-@keyframes glide{50%{translate:2% -5%;rotate:2deg}}
-.postage{width:18%;right:2%;bottom:10%;transform:rotate(-2deg)}
 .showcase{scroll-margin-top:20px}
 .stage{position:relative;background:var(--orange);border-radius:23px;isolation:isolate;padding:5.5% 7%;overflow:hidden}
 .stage:before,.stage:after{
@@ -212,8 +204,6 @@ th:first-child{text-align:left}
   .links{display:none;inset:100% 0 auto;transform:none;background:var(--paper);padding:14px 24px;border:1px solid var(--line);border-radius:14px}
   .links.open{display:block}
   .links a{padding:12px 0}
-  .flight{left:3%;bottom:19%}
-  .postage{right:-.5%;bottom:17%}
   .demo,.heading,.tools,#deploy>.wrap,.invoice{grid-template-columns:100%;gap:28px}
   .demo{gap:0}
   .heading{margin-bottom:32px}
@@ -231,8 +221,6 @@ th:first-child{text-align:left}
   .first{font-size:1.05em}
   .second{white-space:normal}
   .second .your{display:block;font-size:1.13em}
-  .flight{top:calc(54px + 15.8vw);width:18%;left:7%;bottom:auto}
-  .postage{width:19%;top:calc(54px + 12.5vw);right:6%}
   .hero p{margin-top:24px;width:88%;max-width:25em;font-size:clamp(16px,3.6vw,18px)}
   .actions{margin-top:24px;gap:9px}
   .actions .button{padding:0 14px;font-size:14px;min-height:48px;gap:7px;border-radius:10px}
@@ -267,8 +255,6 @@ th:first-child{text-align:left}
   nav .button.small{font-size:13px;padding:0 12px;min-height:38px;gap:6px}
   .actions .button{padding:0 11px;font-size:13px}
   .hero{padding-top:46px}
-  .flight{top:calc(46px + 15.8vw)}
-  .postage{top:calc(46px + 12.5vw)}
   .choices button{padding:8px 9px}
 }
 @media(max-width:365px){
