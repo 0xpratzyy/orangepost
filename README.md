@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/0xpratzyy/outbox"><img src="https://deploy.workers.cloudflare.com/button" height="32" alt="Deploy to Cloudflare"></a>
+  <a href="https://deploy.workers.cloudflare.com/?url=https://github.com/0xpratzyy/orangepost"><img src="https://deploy.workers.cloudflare.com/button" height="32" alt="Deploy to Cloudflare"></a>
 </p>
 
 <p align="center">
@@ -29,8 +29,8 @@ Already using the Resend SDK? Set `RESEND_BASE_URL` to your Worker URL and use a
 Use Node.js 22.6 or newer and a domain on Cloudflare DNS. For delivery to arbitrary recipients, use the Workers Paid plan. The Free plan sends only to verified destinations.
 
 ```bash
-git clone https://github.com/0xpratzyy/outbox
-cd outbox
+git clone https://github.com/0xpratzyy/orangepost
+cd orangepost
 npm ci
 npm run setup
 ```
@@ -79,7 +79,7 @@ The Worker, D1 database and queues keep the project's original name, `outbox`, s
 Create a sending key under **API keys**. Set `ORANGEPOST_API_KEY` in your environment, then substitute your Worker URL, a verified sender and a recipient in the example below.
 
 ```bash
-curl -X POST https://outbox.<your-subdomain>.workers.dev/emails \
+curl -X POST https://orangepost.example.com/emails \
   -H "Authorization: Bearer $ORANGEPOST_API_KEY" \
   -H "Content-Type: application/json" \
   -d '{
@@ -92,11 +92,11 @@ curl -X POST https://outbox.<your-subdomain>.workers.dev/emails \
 
 ### Using the Resend SDK
 
-Point the SDK at your deployment with `RESEND_BASE_URL` and use an Orangepost API key (`ob_...`). The dashboard Setup page shows the same snippets with your URL filled in.
+Replace `https://orangepost.example.com` with the Worker URL printed by setup. Use an Orangepost API key (`ob_...`). The dashboard Setup page shows the same snippets with your URL filled in.
 
 ```bash
 npm i resend
-export RESEND_BASE_URL=https://outbox.<your-subdomain>.workers.dev
+export RESEND_BASE_URL=https://orangepost.example.com
 ```
 
 ```ts

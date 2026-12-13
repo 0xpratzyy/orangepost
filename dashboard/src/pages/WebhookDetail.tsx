@@ -143,7 +143,7 @@ function RotateModal({ id, open, onClose, onRotated }: { id: string; open: boole
       {secret && (
         <>
           <div className="flex items-center gap-2"><Input mono readOnly value={secret} onFocus={(e) => e.currentTarget.select()} aria-label="Signing secret" /><CopyButton text={secret} label="Copy" size="md" /></div>
-          <Callout flat tone="warn" className="mt-4" title="Update OUTBOX_WEBHOOK_SECRET in your app.">Deliveries are signed with this secret from now on.</Callout>
+          <Callout flat tone="warn" className="mt-4" title="Update the webhook secret in your app.">Deliveries are signed with this secret from now on.</Callout>
         </>
       )}
     </Modal>

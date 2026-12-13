@@ -70,7 +70,7 @@ function PageFallback() {
   );
 }
 
-const REPO = "https://github.com/0xpratzyy/outbox";
+const REPO = "https://github.com/0xpratzyy/orangepost";
 const RAIL_KEY = "outbox.rail";
 
 export function App() {

@@ -29,7 +29,7 @@ export interface ApiRequest {
   python?: string;
 }
 
-const KEY_ENV = "OUTBOX_API_KEY";
+const KEY_ENV = "ORANGEPOST_API_KEY";
 
 /* ---------- SDK mapping ---------- */
 
@@ -215,7 +215,7 @@ function useBaseUrl(enabled: boolean): { base: string; fromSetup: boolean } {
   const setup = useApi<SetupStatus>(enabled ? statsApi.setupPath() : null);
   const pub = setup.data?.public_url?.replace(/\/+$/, "");
   if (pub) return { base: pub, fromSetup: true };
-  const origin = typeof window !== "undefined" ? window.location.origin : "https://outbox.example.workers.dev";
+  const origin = typeof window !== "undefined" ? window.location.origin : "https://orangepost.example.com";
   return { base: origin, fromSetup: false };
 }
 

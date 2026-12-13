@@ -9,7 +9,7 @@ import {
 import { ApiButton } from "../components/ApiDrawer";
 
 const DAY = 86400e3;
-const origin = () => (typeof location === "undefined" ? "https://outbox.example.com" : location.origin);
+const origin = () => (typeof location === "undefined" ? "https://orangepost.example.com" : location.origin);
 
 function sdkTabs(token: string) {
   return [

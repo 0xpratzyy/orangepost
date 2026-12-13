@@ -100,7 +100,7 @@ export default function Templates() {
             title="No templates"
             description={<>Templates keep transactional HTML out of your codebase. Variables use <span className="mono text-fg-2">{"{{{NAME|fallback}}}"}</span>.</>}
             action={<Button variant="primary" busy={create.busy} onClick={() => void create.run()} icon={<Plus size={14} weight="bold" />}>New template</Button>}
-            code={<CodeBlock lang="bash" code={`curl -X POST ${window.location.origin}/emails \\\n  -H 'Authorization: Bearer $OUTBOX_API_KEY' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"from":"orders@example.com","to":"ines@harbourline.co","template":{"id":"order-shipped","variables":{"ORDER_ID":"#4821"}}}'`} />}
+            code={<CodeBlock lang="bash" code={`curl -X POST ${window.location.origin}/emails \\\n  -H "Authorization: Bearer $ORANGEPOST_API_KEY" \\\n  -H 'Content-Type: application/json' \\\n  -d '{"from":"orders@example.com","to":"ines@harbourline.co","template":{"id":"order-shipped","variables":{"ORDER_ID":"#4821"}}}'`} />}
           />
         }
         sparse={{ text: <>That's all <Num>{list.data?.data.length ?? 0}</Num> {(list.data?.data.length ?? 0) === 1 ? "template" : "templates"}.</>, link: <a className="link" href={href("/broadcasts")}>Use one in a broadcast <ArrowRight size={12} /></a> }}

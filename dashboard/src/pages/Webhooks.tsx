@@ -16,7 +16,7 @@ import { Webhook } from "svix";
 
 export async function POST(req: Request) {
   const body = await req.text();
-  const event = new Webhook(process.env.OUTBOX_WEBHOOK_SECRET!).verify(body, {
+  const event = new Webhook(process.env.ORANGEPOST_WEBHOOK_SECRET!).verify(body, {
     "svix-id": req.headers.get("svix-id")!,
     "svix-timestamp": req.headers.get("svix-timestamp")!,
     "svix-signature": req.headers.get("svix-signature")!,
@@ -138,7 +138,7 @@ function CreateHookModal({ open, onClose, onCreated }: { open: boolean; onClose:
                 <CopyButton text={made.signing_secret} label="Copy" size="md" />
               </div>
             </Field>
-            <Callout flat tone="warn" className="mt-4" title="You won't see this again here.">Store it as <span className="mono text-fg-2">OUTBOX_WEBHOOK_SECRET</span>. You can rotate it later from the endpoint page.</Callout>
+            <Callout flat tone="warn" className="mt-4" title="You won't see this again here.">Store it as <span className="mono text-fg-2">ORANGEPOST_WEBHOOK_SECRET</span>. You can rotate it later from the endpoint page.</Callout>
           </>
         ) : (
           <Callout flat tone="neutral">The API did not return a signing secret. Open the endpoint to reveal or rotate it.</Callout>

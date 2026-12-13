@@ -14,7 +14,7 @@ import {
  * Shared bits for the infrastructure pages (Domains, API keys, Webhooks, Setup, Settings).
  * ===================================================================================== */
 
-const origin = () => (typeof location === "undefined" ? "https://outbox.example.com" : location.origin);
+const origin = () => (typeof location === "undefined" ? "https://orangepost.example.com" : location.origin);
 
 /** `</> API` header action: the shared drawer (components/ApiDrawer) with the same call in cURL / Node / Python. */
 export { ApiButton };
@@ -23,11 +23,11 @@ export { ApiButton };
 export function restTabs(method: string, path: string, body?: Record<string, unknown>, sdk?: { node?: string; python?: string }): CodeTab[] {
   const url = `${origin()}${path}`;
   const json = body ? JSON.stringify(body, null, 2) : "";
-  const curl = [`curl -X ${method} ${url} \\`, `  -H "Authorization: Bearer $OUTBOX_API_KEY"${body ? " \\" : ""}`, ...(body ? [`  -H "Content-Type: application/json" \\`, `  -d '${JSON.stringify(body)}'`] : [])].join("\n");
+  const curl = [`curl -X ${method} ${url} \\`, `  -H "Authorization: Bearer $ORANGEPOST_API_KEY"${body ? " \\" : ""}`, ...(body ? [`  -H "Content-Type: application/json" \\`, `  -d '${JSON.stringify(body)}'`] : [])].join("\n");
   const node = sdk?.node ?? [
     `const res = await fetch("${url}", {`,
     `  method: "${method}",`,
-    `  headers: { Authorization: \`Bearer \${process.env.OUTBOX_API_KEY}\`${body ? `, "Content-Type": "application/json"` : ""} },`,
+    `  headers: { Authorization: \`Bearer \${process.env.ORANGEPOST_API_KEY}\`${body ? `, "Content-Type": "application/json"` : ""} },`,
     ...(body ? [`  body: JSON.stringify(${json.replace(/\n/g, "\n  ")}),`] : []),
     `});`,
     `console.log(await res.json());`,
@@ -37,7 +37,7 @@ export function restTabs(method: string, path: string, body?: Record<string, unk
     ``,
     `res = requests.${method.toLowerCase()}(`,
     `    "${url}",`,
-    `    headers={"Authorization": f"Bearer {os.environ['OUTBOX_API_KEY']}"},${body ? `\n    json=${JSON.stringify(body)},` : ""}`,
+    `    headers={"Authorization": f"Bearer {os.environ['ORANGEPOST_API_KEY']}"},${body ? `\n    json=${JSON.stringify(body)},` : ""}`,
     `)`,
     `print(res.json())`,
   ].join("\n");

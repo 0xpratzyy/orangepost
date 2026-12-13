@@ -81,15 +81,15 @@ export function sdkTabs(origin: string) {
   return [
     {
       id: "node", label: "Node", lang: "js",
-      code: `// npm i resend\n// export RESEND_BASE_URL=${origin}\nimport { Resend } from "resend";\n\nconst resend = new Resend(process.env.OUTBOX_API_KEY); // ob_...\n\nconst { data, error } = await resend.emails.send({\n  from: "Lumen <hello@mail.example.com>",\n  to: ["ines@example.com"],\n  subject: "Your receipt",\n  html: "<p>Thanks for your order.</p>",\n});`,
+      code: `// npm i resend\n// export RESEND_BASE_URL=${origin}\nimport { Resend } from "resend";\n\nconst resend = new Resend(process.env.ORANGEPOST_API_KEY); // ob_...\n\nconst { data, error } = await resend.emails.send({\n  from: "Lumen <hello@mail.example.com>",\n  to: ["ines@example.com"],\n  subject: "Your receipt",\n  html: "<p>Thanks for your order.</p>",\n});`,
     },
     {
       id: "curl", label: "cURL", lang: "bash",
-      code: `curl -X POST ${origin}/emails \\\n  -H "Authorization: Bearer $OUTBOX_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{\n    "from": "Lumen <hello@mail.example.com>",\n    "to": ["ines@example.com"],\n    "subject": "Your receipt",\n    "html": "<p>Thanks for your order.</p>"\n  }'`,
+      code: `curl -X POST ${origin}/emails \\\n  -H "Authorization: Bearer $ORANGEPOST_API_KEY" \\\n  -H "Content-Type: application/json" \\\n  -d '{\n    "from": "Lumen <hello@mail.example.com>",\n    "to": ["ines@example.com"],\n    "subject": "Your receipt",\n    "html": "<p>Thanks for your order.</p>"\n  }'`,
     },
     {
       id: "python", label: "Python", lang: "python",
-      code: `# pip install resend\nimport os, resend\n\nresend.api_key = os.environ["OUTBOX_API_KEY"]\n# export RESEND_BASE_URL=${origin}\n\nresend.Emails.send({\n    "from": "Lumen <hello@mail.example.com>",\n    "to": ["ines@example.com"],\n    "subject": "Your receipt",\n    "html": "<p>Thanks for your order.</p>",\n})`,
+      code: `# pip install resend\nimport os, resend\n\nresend.api_key = os.environ["ORANGEPOST_API_KEY"]\n# export RESEND_BASE_URL=${origin}\n\nresend.Emails.send({\n    "from": "Lumen <hello@mail.example.com>",\n    "to": ["ines@example.com"],\n    "subject": "Your receipt",\n    "html": "<p>Thanks for your order.</p>",\n})`,
     },
   ];
 }

@@ -250,7 +250,7 @@ export function ContactsTable({ segmentId, showStats = true, refreshKey = 0, onE
               title="No contacts yet"
               description={<>Import a CSV of signups or add them with <span className="mono text-fg-2">POST /contacts</span>.</>}
               action={<Button variant="primary" to="/audience/import" icon={<DownloadSimple size={14} />}>Import CSV</Button>}
-              code={<CodeBlock lang="bash" code={`curl -X POST ${window.location.origin}/contacts \\\n  -H 'Authorization: Bearer $OUTBOX_API_KEY' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"email":"ines@harbourline.co","first_name":"Inès"}'`} />}
+              code={<CodeBlock lang="bash" code={`curl -X POST ${window.location.origin}/contacts \\\n  -H "Authorization: Bearer $ORANGEPOST_API_KEY" \\\n  -H 'Content-Type: application/json' \\\n  -d '{"email":"ines@harbourline.co","first_name":"Inès"}'`} />}
             />
           )
         }

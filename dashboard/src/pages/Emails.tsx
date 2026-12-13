@@ -19,7 +19,7 @@ import {
 
 export function firstEmailCurl(base: string) {
   return `curl -X POST ${base}/emails \\
-  -H "Authorization: Bearer $OUTBOX_API_KEY" \\
+  -H "Authorization: Bearer $ORANGEPOST_API_KEY" \\
   -H "Content-Type: application/json" \\
   -d '{
     "from": "Acme <hello@yourdomain.com>",
@@ -29,7 +29,7 @@ export function firstEmailCurl(base: string) {
   }'`;
 }
 /** Kept for pages/Setup.tsx. */
-export const FIRST_EMAIL_CURL = firstEmailCurl(typeof location !== "undefined" ? location.origin : "https://outbox.example.workers.dev");
+export const FIRST_EMAIL_CURL = firstEmailCurl(typeof location !== "undefined" ? location.origin : "https://orangepost.example.com");
 
 export function usePublicBase(): string {
   const setup = useApi<SetupStatus>(statsApi.setupPath());
@@ -151,7 +151,7 @@ function SentEmails() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageAfter]);
 
-  const exportRows = (r: Email[]) => downloadCsv(`outbox-emails-${new Date().toISOString().slice(0, 10)}.csv`, r.map((e) => ({
+  const exportRows = (r: Email[]) => downloadCsv(`orangepost-emails-${new Date().toISOString().slice(0, 10)}.csv`, r.map((e) => ({
     id: e.id, created_at: e.created_at, sent_at: e.sent_at ?? "", from: e.from, to: e.to.join("; "), subject: e.subject, status: e.status, opened_at: e.opened_at ?? "", broadcast_id: e.broadcast_id ?? "",
   })));
 

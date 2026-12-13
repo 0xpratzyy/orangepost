@@ -7,7 +7,7 @@ Thanks for helping. Orangepost is a Cloudflare Worker (Hono, D1, Queues) plus a 
 Node 22.6 or newer is required.
 
 ```bash
-git clone https://github.com/0xpratzyy/outbox && cd outbox
+git clone https://github.com/0xpratzyy/orangepost && cd orangepost
 npm install
 npm run setup:local   # writes .dev.vars with a random ADMIN_TOKEN and applies migrations to the local D1
 ```

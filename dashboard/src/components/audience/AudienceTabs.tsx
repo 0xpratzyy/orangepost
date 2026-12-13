@@ -316,7 +316,7 @@ export function PropertiesTab({ creating, onCreateDone }: { creating: boolean; o
             title="No properties yet"
             description={<>Properties hold per-contact data like a company or plan, for merge tags such as <span className="mono text-fg-2">{"{{{contact.company|your team}}}"}</span>.</>}
             action={<Button variant="primary" onClick={() => navigate("/audience/properties?new=1")}>New property</Button>}
-            code={<CodeBlock lang="bash" code={`curl -X POST ${origin()}/contact-properties \\\n  -H 'Authorization: Bearer $OUTBOX_API_KEY' \\\n  -H 'Content-Type: application/json' \\\n  -d '{"key":"company","type":"string","fallback_value":"your team"}'`} />}
+            code={<CodeBlock lang="bash" code={`curl -X POST ${origin()}/contact-properties \\\n  -H "Authorization: Bearer $ORANGEPOST_API_KEY" \\\n  -H 'Content-Type: application/json' \\\n  -d '{"key":"company","type":"string","fallback_value":"your team"}'`} />}
           />
         }
         sparse={{ text: <>That's all <Num>{list.data?.data.length ?? 0}</Num> {(list.data?.data.length ?? 0) === 1 ? "property" : "properties"}.</> }}
