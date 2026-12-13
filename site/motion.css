@@ -66,16 +66,26 @@
 @keyframes open-bottom{to{transform:translateY(101%)}}
 @keyframes peel{to{transform:translateY(-85vh) rotate(16deg)}}
 @keyframes uncover{0%,99%{visibility:visible}100%{visibility:hidden}}
-@keyframes settle{from{opacity:0;transform:translateY(35px) rotate(1deg)}}
-@keyframes swoop{
-  0%{opacity:0;transform:translate(-23vw,9vh) rotate(-24deg) scale(.6)}
-  65%{opacity:1;transform:translate(2%, -8%) rotate(6deg)}
+/* The dashboard stays fixed while the foreground clears on scroll. */
+@keyframes settle{from{opacity:0;transform:translateY(14px)}}
+@keyframes peek{from{transform:translateY(60%) rotate(-4deg)}}
+@keyframes drift{to{transform:translateY(-5%) rotate(3deg)}}
+@keyframes breeze{to{transform:scale(1.022) translateX(-.35%)}}
+@keyframes clear-sky{to{opacity:0}}
+@media(prefers-reduced-motion:no-preference){
+  .intro .hero h1,.intro .hero p,.intro .actions,.intro .stage{animation:settle .45s 1.02s var(--ease) backwards}
+  .intro .hero p{animation-delay:1.09s}
+  .intro .actions{animation-delay:1.15s}
+  .intro .stage{animation-delay:1.21s}
+  .intro .mascot{animation:peek .45s 1.25s var(--ease) backwards}
+  .mascot{animation:drift 3.6s ease-in-out alternate infinite}
+  .sky:before,.sky:after{transform-origin:50% 65%;animation:breeze 9s ease-in-out alternate infinite}
+  @supports (animation-timeline:scroll()){
+    .sky:after{animation:breeze 9s ease-in-out alternate infinite,clear-sky linear both;animation-timeline:auto,scroll(root);animation-range:normal,0 26vh}
+  }
 }
-.intro .first,.intro .second,.intro .hero p,.intro .actions{animation:settle .55s 1.06s var(--ease) backwards}
-.intro .second{animation-delay:1.12s}
-.intro .hero p{animation-delay:1.17s}
-.intro .actions{animation-delay:1.22s}
-.intro .mascot{animation:swoop .65s 1.04s var(--ease) backwards}
+@media(prefers-reduced-motion:reduce){.sky:after{display:none}}
+@supports not (animation-timeline:scroll()){.sky:after{display:none}}
 
 /* The footer doubles as an inbox. Each subject is a real link. */
 footer{

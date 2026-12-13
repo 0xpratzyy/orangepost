@@ -27,6 +27,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/mark.svg" sizes="any">
   <link rel="apple-touch-icon" sizes="180x180" href="assets/apple-touch-icon.png">
   <link rel="preload" href="assets/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" as="image" href="assets/airmail.webp">
   <link rel="stylesheet" href="site.css">
   <link rel="stylesheet" href="motion.css">
   <script>
@@ -64,7 +65,10 @@
     <symbol id="copy" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5.5 15H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v.5"/></g></symbol>
   </svg>
   <nav class="wrap" aria-label="Main">
-    <a class="brand" href="#top"><img src="assets/mark.svg" width="40" height="30" alt="">Orangepost</a>
+    <a class="brand" href="#top"><svg aria-hidden="true" viewBox="0 0 48 36"><g transform="skewX(-12) translate(7 1)">
+        <rect width="39" height="32" y="1" rx="8" fill="currentColor"/>
+        <path d="M4 10 17 20Q19.5 22 22 20L35 10M15.5 9.5v2.2m8-2.2v2.2" stroke="#f35b13" stroke-width="3.3" fill="none" stroke-linecap="round"/>
+      </g></svg>Orangepost</a>
     <div class="links" id="links">
       <a href="#features">Features</a>
       <a href="#sdk">API demo</a>
@@ -77,18 +81,18 @@
 
   <main>
     <header class="hero">
-      <div class="lettering">
-        <h1><span class="first">Your <span class="mascot" aria-hidden="true"><img src="assets/mascot.png" width="900" height="582" alt="" fetchpriority="high"></span>email.</span> <span class="second"><span class="your">Your</span> infrastructure.</span></h1>
-      </div>
+      <div class="sky" aria-hidden="true"></div>
+      <h1>Your email. <span>Your infrastructure.</span></h1>
       <p>Send transactional emails and broadcasts from your own Cloudflare account. Open source and Resend-compatible.</p>
       <div class="actions">
-        <a class="button orange" href="https://deploy.workers.cloudflare.com/?url=https://github.com/0xpratzyy/orangepost"><svg class="cloud" aria-hidden="true"><use href="#cloud"/></svg>Deploy to Cloudflare</a>
-        <a class="button outline" href="https://github.com/0xpratzyy/orangepost"><svg aria-hidden="true"><use href="#github"/></svg>View on GitHub</a>
+        <a class="button dark" href="https://deploy.workers.cloudflare.com/?url=https://github.com/0xpratzyy/orangepost"><svg class="cloud" aria-hidden="true"><use href="#cloud"/></svg>Deploy to Cloudflare</a>
+        <a class="button light" href="https://github.com/0xpratzyy/orangepost"><svg aria-hidden="true"><use href="#github"/></svg>View on GitHub</a>
       </div>
     </header>
 
     <section class="showcase wrap" id="features" aria-label="Dashboard tour">
       <div class="stage">
+        <img class="mascot" src="assets/mascot.webp" width="900" height="582" alt="">
         <button class="screenshot" aria-label="Enlarge dashboard preview" aria-haspopup="dialog">
           <img id="screen" src="assets/overview-light.png" width="2880" height="1800" alt="Orangepost overview showing delivery volume, recent mail and domain reputation">
         </button>

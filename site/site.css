@@ -1,6 +1,7 @@
 @font-face{font-family:Geist;src:url(assets/geist.woff2) format("woff2");font-weight:100 900;font-display:swap}
 @font-face{font-family:GeistMono;src:url(assets/geist-mono.woff2) format("woff2");font-weight:100 900;font-display:swap}
 :root{
+  --nav-height:90px;
   --ink:#191814;
   --paper:#faf8f1;
   --orange:#ff601f;
@@ -29,11 +30,14 @@ button,a{transition:color .2s,background .2s,transform .25s var(--ease)}
 nav,.brand,.links,.links a,.button,.actions,.textlink,footer>a,.copy,.toolbar,.tour,.choices,.label{
   display:flex;align-items:center;gap:10px;
 }
-nav{height:90px;justify-content:space-between;position:relative;z-index:2}
+nav{height:var(--nav-height);color:white;justify-content:space-between;position:relative;z-index:2}
 .brand{gap:7px;font-size:26px;font-weight:760;letter-spacing:-.055em}
 .links{position:absolute;left:50%;transform:translateX(-50%);gap:36px;font-size:15px;font-weight:530}
 .links a,.textlink{gap:5px;white-space:nowrap}
-.links a:hover,.textlink:hover{color:#bc3d05}
+.links a:hover{color:var(--ink)}
+.textlink:hover{color:#bc3d05}
+nav .brand svg{width:1.5em;height:1.125em}
+nav :focus-visible,.actions :focus-visible{outline-color:var(--ink)}
 .links svg,.textlink svg{width:.85em;height:.85em}
 .menu{display:none}
 .button{
@@ -48,29 +52,43 @@ nav{height:90px;justify-content:space-between;position:relative;z-index:2}
 .dark:hover{background:#38362f}
 .orange{background:var(--orange);color:var(--ink)}
 .orange:hover{background:#ff773b}
-.outline{border:1.3px solid #a8a59b}
-.outline:hover{background:#ece9df;border-color:var(--ink)}
+.light{background:#fffdf7;color:var(--ink)}
+.light:hover{background:#ffeedc}
 .button:hover{transform:translateY(-2px)}
 .button:active{transform:scale(.97)}
-.hero{position:relative;text-align:center;padding:clamp(70px,6.6vw,106px) 0 clamp(72px,6.3vw,102px);max-width:1640px;margin:auto;overflow:clip}
-h1{font-size:min(8.65vw,136px);font-weight:775;line-height:.96;letter-spacing:-.043em;word-spacing:.05em}
-.first,.second{display:block;white-space:nowrap}
-.first{font-size:1.29em;line-height:1}
-.mascot{position:relative;display:inline-block;width:1.32em;margin:0 .05em 0 -.06em;vertical-align:baseline;height:.69em}
-.mascot img{width:109%;height:auto;position:absolute;left:-4%;bottom:-12%;animation:fly 5s ease-in-out infinite}
-@keyframes fly{0%,100%{transform:translateY(1%) rotate(-2deg)}50%{transform:translateY(-4%) rotate(2deg)}}
-.hero p{font-size:clamp(18px,1.5vw,22px);max-width:29em;margin:32px auto 0;color:#48463e;letter-spacing:-.024em;line-height:1.45;text-wrap:balance}
-.actions{justify-content:center;gap:12px;margin-top:30px}
-.showcase{scroll-margin-top:20px}
-.stage{position:relative;background:var(--orange);border-radius:23px;isolation:isolate;padding:5.5% 7%;overflow:hidden}
-.stage:before,.stage:after{
-  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
-  background:repeating-linear-gradient(90deg,#66210020 0 1px,transparent 1px 5%),repeating-linear-gradient(0deg,#66210020 0 1px,transparent 1px 8%);
+.hero{
+  position:relative;text-align:center;color:white;
+  padding:clamp(62px,5.6vw,98px) 0 clamp(64px,6.3vw,104px);
 }
-.stage:after{inset:2.6% 2%;background:none;border:1px dashed #6820016e;border-radius:10px}
+.sky{
+  position:absolute;inset:calc(-1 * var(--nav-height)) 0 calc(-1 * clamp(210px,25vw,445px));
+  pointer-events:none;overflow:clip;
+}
+.sky:before,.sky:after{
+  content:"";position:absolute;inset:0;
+  background:#e64a05 url(assets/airmail.webp) center/100% 100% no-repeat;
+}
+.sky:before{
+  background-image:linear-gradient(#c73800 0%,#d73e00e8 52px,#d93c0000 154px),
+    radial-gradient(ellipse 39% 38% at 50% 34%,#9b1d0066 14%,transparent),url(assets/airmail.webp);
+  mask-image:linear-gradient(black 86%,transparent);
+}
+/* Repeat just the outer clouds and stamp in front of the dashboard. */
+.sky:after{
+  z-index:1;
+  mask-image:radial-gradient(ellipse 11% 16% at 3% 82%,black 62%,transparent 98%),
+    radial-gradient(ellipse 10% 15% at 98% 84%,black 50%,transparent 98%);
+}
+h1,.hero p,.actions{position:relative}
+h1{font-size:min(4.78vw,86px);font-weight:525;line-height:1.04;letter-spacing:-.045em}
+.hero p{font-size:clamp(18px,1.42vw,21px);max-width:29em;margin:24px auto 0;letter-spacing:-.024em;line-height:1.4;text-wrap:balance}
+.actions{justify-content:center;gap:12px;margin-top:30px}
+.showcase{scroll-margin-top:20px;width:min(79%,1232px)}
+.stage{position:relative}
+.mascot{position:absolute;width:14.4%;left:69%;bottom:95.3%;height:auto;transform:rotate(6deg)}
 .screenshot{
   display:block;width:100%;aspect-ratio:8/5;position:relative;border-radius:13px;overflow:hidden;
-  box-shadow:0 18px 35px #77210038,0 2px 6px #66210021;cursor:zoom-in;isolation:isolate;
+  box-shadow:0 20px 55px #50240421,0 2px 6px #66210014;cursor:zoom-in;isolation:isolate;
 }
 .screenshot img{position:absolute;inset:0;width:100%;height:100%}
 .screenshot img+img{box-shadow:0 0 28px #19181430}
@@ -188,8 +206,10 @@ th:first-child{text-align:left}
 
 @media(max-width:1050px){
   .wrap{width:91%}
+  .showcase{width:81%}
+  .hero{padding-bottom:74px}
   .links{gap:22px}
-  .hero p{font-size:17px;max-width:28em}
+  .hero p{font-size:17px;max-width:min(28em,58vw)}
   .button{min-height:51px;padding:0 20px;font-size:15px}
   .heading,.tools,#deploy>.wrap,.invoice{gap:4%}
   #deploy .textlink{margin-left:8px}
@@ -197,14 +217,15 @@ th:first-child{text-align:left}
   .editor,.receipt{padding:24px}
 }
 @media(max-width:820px){
-  nav{height:74px;gap:15px}
+  :root{--nav-height:74px}
+  nav{gap:15px}
   .brand{font-size:23px;gap:5px}
-  .brand img{width:34px;height:auto}
   nav .button{margin-left:auto}
   .menu{display:block;font-size:24px}
-  .links{display:none;inset:100% 0 auto;transform:none;background:var(--paper);padding:14px 24px;border:1px solid var(--line);border-radius:14px}
+  .links{color:var(--ink);display:none;inset:100% 0 auto;transform:none;background:var(--paper);padding:14px 24px;border:1px solid var(--line);border-radius:14px}
   .links.open{display:block}
   .links a{padding:12px 0}
+  .links a:hover{color:#bc3d05}
   .demo,.heading,.tools,#deploy>.wrap,.invoice{grid-template-columns:100%;gap:28px}
   .demo{gap:0}
   .heading{margin-bottom:32px}
@@ -216,18 +237,28 @@ th:first-child{text-align:left}
 }
 @media(max-width:680px){
   .wrap{width:90%}
-  .hero{padding:54px 0 50px}
-  h1{font-size:12.85vw;line-height:.99;letter-spacing:-.043em}
-  .first{font-size:1.05em}
-  .second{white-space:normal}
-  .second .your{display:block;font-size:1.13em}
-  .hero p{margin-top:24px;width:88%;max-width:25em;font-size:clamp(16px,3.6vw,18px)}
+  .hero{padding:55px 0 clamp(64px,14vw,90px)}
+  h1{font-size:10.35vw;letter-spacing:-.055em;line-height:1.03;font-weight:565}
+  h1 span{display:block}
+  .hero p{margin-top:20px;width:85%;max-width:25em;font-size:clamp(16px,3.6vw,18px)}
+  .sky{bottom:-32vw}
+  /* Fit the plane above the mobile heading and the clouds below the actions. */
+  .sky:before{
+    background:
+      linear-gradient(#cc3600 0%,#d63a00d9 38px,transparent 100px),
+      radial-gradient(ellipse 66% 36% at 50% 42%,#cb3900 10%,transparent 100%),
+      linear-gradient(transparent 17%,#d84000d9 32%,#dc4200 44%,#eb4d05 65%,transparent 82%),
+      url(assets/airmail.webp) 50% 0/101% 63% no-repeat,
+      url(assets/airmail.webp) 50% 100%/133% 52% no-repeat #e44500;
+    mask-image:linear-gradient(black 84%,transparent);
+  }
+  .sky:after{display:none}
+  .mascot{width:21%;left:70%;bottom:93.5%}
   .actions{margin-top:24px;gap:9px}
   .actions .button{padding:0 14px;font-size:14px;min-height:48px;gap:7px;border-radius:10px}
   .button svg{width:18px;height:18px}
   .button .cloud{width:22px}
-  .stage{border-radius:12px;padding:6% 5%}
-  .stage:after,.screenshot{border-radius:6px}
+  .screenshot{border-radius:6px}
   .tour{padding-top:16px}
   .tour .choices{width:min(100%,320px)}
   .tour .choices button{padding:10px 0;font-size:clamp(12px,3.6vw,15px)}
@@ -250,8 +281,8 @@ th:first-child{text-align:left}
 }
 @media(max-width:450px){
   .brand{font-size:21px}
-  .brand img{width:30px}
-  nav{gap:12px;height:65px}
+  :root{--nav-height:65px}
+  nav{gap:12px}
   nav .button.small{font-size:13px;padding:0 12px;min-height:38px;gap:6px}
   .actions .button{padding:0 11px;font-size:13px}
   .hero{padding-top:46px}
