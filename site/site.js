@@ -245,11 +245,35 @@ if (schedule.canPlayType('video/mp4')) {
 // Fold away the intro as soon as someone starts navigating.
 const root = document.documentElement;
 const splash = document.querySelector('.splash');
+const showcase = document.querySelector('.showcase');
+const stage = showcase.querySelector('.stage');
+
+// Anchor the cloud line to the first fold, clamped to the dashboard on tall screens.
+function positionClouds() {
+  const available = window.innerHeight - showcase.getBoundingClientRect().top - window.scrollY;
+  const height = stage.offsetHeight;
+  showcase.style.setProperty('--horizon', Math.min(height, Math.max(height * .4, available)) + 'px');
+}
+positionClouds();
+window.addEventListener('resize', positionClouds);
+if ('ResizeObserver' in window) {
+  const bounds = new ResizeObserver(positionClouds);
+  bounds.observe(document.querySelector('.hero'));
+  bounds.observe(stage);
+}
+function finishRise() {
+  if (root.classList.contains('rising')) root.classList.remove('rising', 'with-cover');
+}
+stage.addEventListener('animationend', event => {
+  if (event.animationName === 'surface') finishRise();
+});
+showcase.addEventListener('focusin', finishRise);
 function finishIntro() {
   if (root.classList.contains('intro')) root.classList.remove('intro');
+  finishRise();
 }
 splash.addEventListener('animationend', event => {
-  if (event.animationName === 'uncover') finishIntro();
+  if (event.animationName === 'uncover') root.classList.remove('intro');
 });
 splash.addEventListener('pointerdown', finishIntro);
 window.addEventListener('wheel', finishIntro, { passive: true });
@@ -261,7 +285,7 @@ document.querySelector('.replay').addEventListener('click', () => {
   setMenu(false);
   window.scrollTo({ top: 0, behavior: 'instant' });
   document.querySelector('nav .brand').focus({ preventScroll: true });
-  root.classList.add('intro');
+  root.classList.add('intro', 'rising', 'with-cover');
 });
 
 function buildInbox() {

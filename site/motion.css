@@ -66,26 +66,78 @@
 @keyframes open-bottom{to{transform:translateY(101%)}}
 @keyframes peel{to{transform:translateY(-85vh) rotate(16deg)}}
 @keyframes uncover{0%,99%{visibility:visible}100%{visibility:hidden}}
-/* The dashboard stays fixed while the foreground clears on scroll. */
+/* Separate the entrance from the cover so it can finish after the folds open. */
+.clouds{display:none}
+@keyframes surface{
+  from{transform:translateY(calc(var(--horizon) * .8)) scale(.968);opacity:0}
+  21%{opacity:1}
+  to{transform:none;opacity:1}
+}
+@keyframes lift-mask{
+  from{mask-position:0 82%}
+  76%{mask-position:0 calc(78% + var(--horizon) * .76)}
+  to{mask-position:0 0}
+}
+@keyframes part{
+  from{transform:translateY(calc(var(--horizon) * -.24))}
+  to{transform:none}
+}
+@keyframes bank-slide{
+  from{translate:var(--inward) 0;scale:1.12}
+  to{translate:0 0;scale:1}
+}
+@keyframes recede{to{transform:translateY(30%);opacity:0}}
 @keyframes settle{from{opacity:0;transform:translateY(14px)}}
-@keyframes peek{from{transform:translateY(60%) rotate(-4deg)}}
+@keyframes peek{from{opacity:0;transform:translateY(60%) rotate(-4deg)}to{opacity:1}}
 @keyframes drift{to{transform:translateY(-5%) rotate(3deg)}}
 @keyframes breeze{to{transform:scale(1.022) translateX(-.35%)}}
 @keyframes clear-sky{to{opacity:0}}
 @media(prefers-reduced-motion:no-preference){
-  .intro .hero h1,.intro .hero p,.intro .actions,.intro .stage{animation:settle .45s 1.02s var(--ease) backwards}
+  .intro .hero h1,.intro .hero p,.intro .actions{animation:settle .45s 1.02s var(--ease) backwards}
   .intro .hero p{animation-delay:1.09s}
   .intro .actions{animation-delay:1.15s}
-  .intro .stage{animation-delay:1.21s}
-  .intro .mascot{animation:peek .45s 1.25s var(--ease) backwards}
+  .rising{--lift-delay:0s;--lift:1.38s var(--lift-delay) cubic-bezier(.33,.16,.19,1) backwards}
+  .rising.with-cover{--lift-delay:1.18s}
+  .rising .stage{animation:surface var(--lift)}
+  .rising .screenshot{
+    mask-image:linear-gradient(black 40%,transparent 50%);
+    mask-size:100% 260%;
+    animation:lift-mask var(--lift);
+  }
+  .rising .mascot{animation:peek .74s calc(var(--lift-delay) + .55s) var(--ease) backwards}
+  .showcase{--horizon:35vh}
+  .clouds{
+    display:block;position:absolute;pointer-events:none;z-index:1;
+    width:100vw;left:50%;translate:-50% -80%;height:min(28vw,470px);
+    top:var(--horizon);
+  }
+  .banks{
+    position:absolute;inset:0;
+    background:linear-gradient(transparent 75%,#fff7ef 87%);
+    mask-image:linear-gradient(transparent 8%,black 32% 79%,transparent 99%);
+  }
+  .banks:before,.banks:after{
+    content:"";position:absolute;bottom:0;width:76%;height:100%;
+    background:url(assets/airmail.webp) right bottom/180% auto no-repeat;
+    filter:url(#cloud-alpha);mask-image:linear-gradient(90deg,transparent,black 20% 85%,transparent);
+  }
+  .banks:before{left:-10%;transform:scaleX(-1);--inward:12%}
+  .banks:after{right:-11%;width:83%;--inward:-13%}
+  .rising .banks{animation:part var(--lift)}
+  .rising .banks:before,.rising .banks:after{animation:bank-slide var(--lift)}
+  .showcase:focus-within .clouds{visibility:hidden}
   .mascot{animation:drift 3.6s ease-in-out alternate infinite}
   .sky:before,.sky:after{transform-origin:50% 65%;animation:breeze 9s ease-in-out alternate infinite}
   @supports (animation-timeline:scroll()){
+    .clouds{animation:recede linear both;animation-timeline:scroll(root);animation-range:0 32vh}
     .sky:after{animation:breeze 9s ease-in-out alternate infinite,clear-sky linear both;animation-timeline:auto,scroll(root);animation-range:normal,0 26vh}
   }
 }
 @media(prefers-reduced-motion:reduce){.sky:after{display:none}}
-@supports not (animation-timeline:scroll()){.sky:after{display:none}}
+@supports not (animation-timeline:scroll()){
+  .sky:after,.clouds{display:none}
+  .rising .clouds{display:block;animation:clear-sky .48s calc(var(--lift-delay) + .9s) both}
+}
 
 /* The footer doubles as an inbox. Each subject is a real link. */
 footer{

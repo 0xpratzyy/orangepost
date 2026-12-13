@@ -83,7 +83,8 @@ h1,.hero p,.actions{position:relative}
 h1{font-size:min(4.78vw,86px);font-weight:525;line-height:1.04;letter-spacing:-.045em}
 .hero p{font-size:clamp(18px,1.42vw,21px);max-width:29em;margin:24px auto 0;letter-spacing:-.024em;line-height:1.4;text-wrap:balance}
 .actions{justify-content:center;gap:12px;margin-top:30px}
-.showcase{scroll-margin-top:20px;width:min(79%,1232px)}
+main{overflow-x:clip}
+.showcase{position:relative;scroll-margin-top:20px;width:min(79%,1232px)}
 .stage{position:relative}
 .mascot{position:absolute;width:14.4%;left:69%;bottom:95.3%;height:auto;transform:rotate(6deg)}
 .screenshot{
@@ -241,15 +242,15 @@ th:first-child{text-align:left}
   h1{font-size:10.35vw;letter-spacing:-.055em;line-height:1.03;font-weight:565}
   h1 span{display:block}
   .hero p{margin-top:20px;width:85%;max-width:25em;font-size:clamp(16px,3.6vw,18px)}
-  .sky{bottom:-32vw}
+  .sky{bottom:-48vw}
   /* Fit the plane above the mobile heading and the clouds below the actions. */
   .sky:before{
     background:
       linear-gradient(#cc3600 0%,#d63a00d9 38px,transparent 100px),
       radial-gradient(ellipse 66% 36% at 50% 42%,#cb3900 10%,transparent 100%),
       linear-gradient(transparent 17%,#d84000d9 32%,#dc4200 44%,#eb4d05 65%,transparent 82%),
-      url(assets/airmail.webp) 50% 0/101% 63% no-repeat,
-      url(assets/airmail.webp) 50% 100%/133% 52% no-repeat #e44500;
+      url(assets/airmail.webp) 50% 0/101% 54% no-repeat,
+      url(assets/airmail.webp) 50% 100%/133% 55% no-repeat #e44500;
     mask-image:linear-gradient(black 84%,transparent);
   }
   .sky:after{display:none}
