@@ -7,12 +7,13 @@
 #deploy{--dot:#6f1e0025;background:var(--stock),var(--orange)}
 .invoice{--dot:#4a32150c;background:var(--stock),#f0ede4}
 .receipt{--dot:#79563419;background:var(--stock),#fffdf7}
-.route{width:96%;height:auto;align-self:center;margin:32px auto}
-.receipt:has(.event) .route,.receipt:not(:has(.event)) .imprint{display:none}
-.route use{animation:letters 3.6s ease-in-out infinite}
-.route use:nth-of-type(2){animation-delay:.45s}
-.route use:nth-of-type(3){animation-delay:.9s}
-@keyframes letters{0%,40%,100%{translate:0 0}20%{translate:0 -6px}}
+.receipt:not(:has(.event)) #events{margin-bottom:16px}
+.envelope{
+  width:clamp(112px,43%,198px);height:auto;align-self:center;margin:auto;
+  transform:rotate(-9deg);
+  filter:drop-shadow(0 2px 1px #69300c21) drop-shadow(1px 8px 6px #75310020);
+}
+.receipt:has(.event) .envelope,.receipt:not(:has(.event)) .imprint{display:none}
 .postage{bottom:7%;max-width:255px}
 @media(max-width:820px){.postage{bottom:15%}}
 @media(max-width:680px){.postage{bottom:auto}}

@@ -35,24 +35,87 @@ function choiceGroup(attribute, select) {
 }
 
 const screens = {
-  'overview-light': ['Orangepost overview showing delivery volume, recent mail and domain reputation',
+  'overview': ['Orangepost overview showing delivery volume, recent mail and domain reputation',
     'Track delivery, bounces and domain reputation in one place.'],
   'composer-send': ['Broadcast composer showing a campaign ready for review',
     'Check a broadcast and choose when it goes out.'],
   'audience': ['Audience dashboard listing contacts and subscription status',
     'Organize contacts and see who is subscribed.'],
 };
-const screenImage = byId('screen');
-choiceGroup('screen', name => {
-  screenImage.src = 'assets/' + name + '.png';
-  screenImage.alt = screens[name][0];
-  byId('caption').textContent = screens[name][1];
-});
+const tour = document.querySelector('.tour');
+const views = Object.keys(screens);
+const caption = byId('caption');
+let screenImage = byId('screen');
+let currentView = 'overview';
+let currentTheme = 'light';
+let pendingImage;
+let transition;
+
+function screenUrl(view, theme) {
+  return 'assets/' + view + (theme === 'light' ? '-light' : '') + '.png';
+}
+
+async function showScreen() {
+  const view = tour.querySelector('[data-screen][aria-pressed=true]').dataset.screen;
+  const theme = tour.querySelector('[data-theme][aria-pressed=true]').dataset.theme;
+  const next = new Image();
+  pendingImage = next;
+  next.src = screenUrl(view, theme);
+  next.alt = screens[view][0];
+  // Keep the last frame visible until the new one can paint, even on a slow connection.
+  try {
+    await next.decode();
+  } catch {
+    if (pendingImage !== next) return;
+    pendingImage = null;
+    for (const button of tour.querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', String(button.dataset.screen === currentView || button.dataset.theme === currentTheme));
+    }
+    caption.textContent = 'Couldn’t load that preview. Try again.';
+    return;
+  }
+  if (pendingImage !== next) return;
+  pendingImage = null;
+  caption.textContent = screens[view][1];
+  if (currentView === view && currentTheme === theme) return;
+
+  const direction = Math.sign(views.indexOf(view) - views.indexOf(currentView));
+  const old = screenImage;
+  transition?.finish();
+  old.removeAttribute('id');
+  old.alt = '';
+  next.id = 'screen';
+  old.after(next);
+  screenImage = next;
+  currentView = view;
+  currentTheme = theme;
+
+  if (reducedMotion.matches || !next.animate) {
+    old.remove();
+    return;
+  }
+  const timing = { duration: 440, easing: 'cubic-bezier(.22,.78,.23,1)' };
+  if (direction) {
+    old.animate([{ transform: 'none' }, { transform: 'translateX(' + (-direction * 12) + '%)' }], timing);
+    transition = next.animate([{ transform: 'translateX(' + (direction * 100) + '%)' }, { transform: 'none' }], timing);
+    caption.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 260 });
+  } else {
+    // The reveal starts beside the theme control, leaving the dashboard perfectly aligned.
+    transition = next.animate([
+      { clipPath: 'circle(0% at 96% 100%)' },
+      { clipPath: 'circle(145% at 96% 100%)' }
+    ], { ...timing, duration: 520 });
+  }
+  transition.finished.then(() => old.remove());
+}
+choiceGroup('screen', showScreen);
+choiceGroup('theme', showScreen);
 const preview = document.querySelector('dialog');
 document.querySelector('.screenshot').addEventListener('click', () => {
   const image = preview.querySelector('img');
-  image.src = screenImage.src;
-  image.alt = screenImage.alt;
+  const selected = pendingImage || screenImage;
+  image.src = selected.src;
+  image.alt = selected.alt;
   preview.showModal();
   image.parentElement.scrollTo(0, 0);
 });

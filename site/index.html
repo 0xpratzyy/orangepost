@@ -68,7 +68,7 @@
       <a href="#features">Features</a>
       <a href="#sdk">API demo</a>
       <a href="#pricing">Pricing</a>
-      <a href="https://github.com/0xpratzyy/outbox#readme">Docs <svg aria-hidden="true"><use href="#external"/></svg></a>
+      <a href="https://github.com/0xpratzyy/orangepost#readme">Docs <svg aria-hidden="true"><use href="#external"/></svg></a>
     </div>
     <a class="button dark small" href="#deploy">Get started <svg aria-hidden="true"><use href="#arrow"/></svg></a>
     <button class="menu" aria-label="Menu" aria-expanded="false" aria-controls="links"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8h20M2 16h20" stroke="currentColor" stroke-width="2"/></svg></button>
@@ -81,18 +81,10 @@
       </div>
       <p>Send transactional emails and broadcasts from your own Cloudflare account. Open source and Resend-compatible.</p>
       <div class="actions">
-        <a class="button orange" href="https://deploy.workers.cloudflare.com/?url=https://github.com/0xpratzyy/outbox"><svg class="cloud" aria-hidden="true"><use href="#cloud"/></svg>Deploy to Cloudflare</a>
-        <a class="button outline" href="https://github.com/0xpratzyy/outbox"><svg aria-hidden="true"><use href="#github"/></svg>View on GitHub</a>
+        <a class="button orange" href="https://deploy.workers.cloudflare.com/?url=https://github.com/0xpratzyy/orangepost"><svg class="cloud" aria-hidden="true"><use href="#cloud"/></svg>Deploy to Cloudflare</a>
+        <a class="button outline" href="https://github.com/0xpratzyy/orangepost"><svg aria-hidden="true"><use href="#github"/></svg>View on GitHub</a>
       </div>
-      <svg class="flight" aria-hidden="true" viewBox="0 0 345 215" fill="none" stroke="currentColor" stroke-linejoin="round" stroke-linecap="round">
-        <path d="M-10 163C63 222 177 149 127 120C91 99 68 174 154 167C195 164 217 124 237 93" stroke-width="2.3" stroke-dasharray="7 8"/>
-        <g stroke-width="3.3" class="plane">
-          <path fill="var(--paper)" d="M199 54 331 9 271 113 248 76 230 94 232 71Z"/>
-          <path fill="var(--orange)" d="M232 71 331 9 248 76 230 94Z"/>
-          <path fill="currentColor" d="m230 94 18-18 7 11Z"/>
-          <path d="m194 79 16-5m-3 21 10-7m60 36-7 16"/>
-        </g>
-      </svg>
+      <img class="flight" src="assets/paper-plane.webp" width="784" height="401" alt="">
       <img class="postage" src="assets/postage.svg" width="280" height="236" alt="">
     </header>
 
@@ -100,16 +92,23 @@
       <div class="stage">
         <button class="screenshot" aria-label="Enlarge dashboard preview" aria-haspopup="dialog">
           <img id="screen" src="assets/overview-light.png" width="2880" height="1800" alt="Orangepost overview showing delivery volume, recent mail and domain reputation">
-          <span aria-hidden="true"><svg><use href="#external"/></svg></span>
         </button>
       </div>
       <div class="tour">
         <div class="choices" role="group" aria-label="Dashboard view">
-          <button aria-pressed="true" data-screen="overview-light">Overview</button>
+          <button aria-pressed="true" data-screen="overview">Overview</button>
           <button aria-pressed="false" data-screen="composer-send">Broadcasts</button>
           <button aria-pressed="false" data-screen="audience">Audience</button>
         </div>
         <p id="caption" aria-live="polite">Track delivery, bounces and domain reputation in one place.</p>
+        <div class="tour-theme" role="group" aria-label="Dashboard theme">
+          <button aria-pressed="true" data-theme="light" aria-label="Light" title="Light mode">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.25"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+          </button>
+          <button aria-pressed="false" data-theme="dark" aria-label="Dark" title="Dark mode">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M21 13.1A9.2 9.2 0 1 1 10.9 3 7.9 7.9 0 0 0 21 13.1Z"/></svg>
+          </button>
+        </div>
       </div>
     </section>
     <dialog aria-label="Dashboard preview"><button aria-label="Close preview">Close ×</button><div><img alt=""></div></dialog>
@@ -136,23 +135,12 @@
           <ol id="events" aria-live="polite">
             <li>Run the example to follow an email from the API to the inbox.</li>
           </ol>
-          <svg class="route" viewBox="0 0 360 102" aria-hidden="true">
-            <defs>
-              <g id="letter" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round">
-                <rect x="-22" y="-15" width="44" height="30" rx="3"/>
-                <path d="m-21-13 21 17 21-17m-42 26 15-13m12 0 15 13" fill="none"/>
-              </g>
-            </defs>
-            <path d="M0 65Q70 0 160 50T360 22" stroke="currentColor" stroke-width="1.5" stroke-dasharray="5 7" fill="none"/>
-            <use href="#letter" transform="translate(50 37) rotate(-18)" fill="#fffdf7"/>
-            <use href="#letter" transform="translate(166 54) rotate(25)" fill="#fffdf7"/>
-            <use href="#letter" transform="translate(295 61) rotate(-23)" fill="var(--orange)"/>
-          </svg>
+          <img class="envelope" src="assets/envelope.webp" width="640" height="410" loading="lazy" alt="">
           <div class="imprint" aria-hidden="true">Delivered</div>
           <small>Runs locally. No email is sent.</small>
         </div>
       </div>
-      <a class="textlink" href="https://github.com/0xpratzyy/outbox#api-reference">Read the API reference <svg aria-hidden="true"><use href="#external"/></svg></a>
+      <a class="textlink" href="https://github.com/0xpratzyy/orangepost#api-reference">Read the API reference <svg aria-hidden="true"><use href="#external"/></svg></a>
     </section>
 
     <section class="wrap block tools" aria-label="Email features">
@@ -211,14 +199,14 @@
         <div>
           <p>Start with a domain on Cloudflare DNS and a Workers Paid account. The setup script connects your domain, creates the database and queues, then deploys your Worker.</p>
           <div class="terminal">
-            <pre tabindex="0"><code id="commands">git clone https://github.com/0xpratzyy/outbox
-cd outbox
+            <pre tabindex="0"><code id="commands">git clone https://github.com/0xpratzyy/orangepost
+cd orangepost
 npm install
 npm run setup</code></pre>
             <button class="copy" data-copy="commands"><svg aria-hidden="true"><use href="#copy"/></svg><span>Copy</span></button>
           </div>
-          <a class="button dark" href="https://deploy.workers.cloudflare.com/?url=https://github.com/0xpratzyy/outbox"><svg class="cloud" aria-hidden="true"><use href="#cloud"/></svg>Deploy to Cloudflare</a>
-          <a class="textlink" href="https://github.com/0xpratzyy/outbox#quick-start">Setup guide <svg aria-hidden="true"><use href="#external"/></svg></a>
+          <a class="button dark" href="https://deploy.workers.cloudflare.com/?url=https://github.com/0xpratzyy/orangepost"><svg class="cloud" aria-hidden="true"><use href="#cloud"/></svg>Deploy to Cloudflare</a>
+          <a class="textlink" href="https://github.com/0xpratzyy/orangepost#quick-start">Setup guide <svg aria-hidden="true"><use href="#external"/></svg></a>
         </div>
       </div>
     </section>
@@ -241,12 +229,12 @@ npm run setup</code></pre>
         <li><a href="#sdk"><strong>API demo</strong><span><b>Your first delivery</b> <i>Try a send with TypeScript or cURL</i></span></a></li>
         <li><a href="#pricing"><strong>Pricing</strong><span><b>Monthly statement</b> <i>Estimate your Cloudflare bill</i></span></a></li>
         <li><a href="#deploy"><strong>Quick start</strong><span><b>Connect your domain</b> <i>Set up your Worker and queues</i></span></a></li>
-        <li><a href="https://github.com/0xpratzyy/outbox#readme"><strong>Documentation</strong><span><b>Developer guide</b> <i>API reference, events and configuration</i></span></a></li>
-        <li><a href="https://github.com/0xpratzyy/outbox"><strong>GitHub</strong><span><b>Orangepost is open source</b> <i>Read the code or contribute a fix</i></span></a></li>
+        <li><a href="https://github.com/0xpratzyy/orangepost#readme"><strong>Documentation</strong><span><b>Developer guide</b> <i>API reference, events and configuration</i></span></a></li>
+        <li><a href="https://github.com/0xpratzyy/orangepost"><strong>GitHub</strong><span><b>Orangepost is open source</b> <i>Read the code or contribute a fix</i></span></a></li>
       </ul>
       <p class="empty" hidden>Star a message in your inbox to keep its link here.</p>
       <div class="signoff">
-        <small>© 2026 Orangepost · <a href="https://github.com/0xpratzyy/outbox/blob/main/LICENSE">MIT license</a></small>
+        <small>© 2026 Orangepost · <a href="https://github.com/0xpratzyy/orangepost/blob/main/LICENSE">MIT license</a></small>
         <a href="#top">End of inbox <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M9 16V2M2 9l7-7 7 7" stroke="currentColor" stroke-width="2" fill="none"/></svg></a>
       </div>
     </div>
