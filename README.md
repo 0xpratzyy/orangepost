@@ -101,6 +101,14 @@ npm i resend
 export RESEND_BASE_URL=https://orangepost.example.com
 ```
 
+### Migrating an existing app with an AI agent
+
+This repo ships a reusable Agent Skill at [`skills/migrate-to-orangepost/SKILL.md`](./skills/migrate-to-orangepost/SKILL.md) (compatible with Claude Code, Codex, Cursor, and Antigravity) that audits your existing email sends by risk, sets up subdomain isolation, migrates one low-stakes email type at a time, and keeps critical login/auth emails safe until your Cloudflare domain is warmed up:
+
+```bash
+npx skills add 0xpratzyy/orangepost
+```
+
 ```ts
 import { Resend } from "resend";
 
