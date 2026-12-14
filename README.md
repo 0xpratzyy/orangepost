@@ -150,13 +150,14 @@ Send `project.created` with the same email to take the activation branch. Every 
 
 ## ChatGPT side panel
 
-[![Orangepost workflow list with a sample draft in the ChatGPT side panel](site/assets/assistant.webp)](https://orangepost.xyz/?view=assistant#features)
+[![Orangepost automations list with the tool-calling ChatGPT chat side panel](site/assets/assistant.webp)](https://orangepost.xyz/?view=assistant#features)
 
-Open **ChatGPT** from the sidebar or press **⌘J / Ctrl+J**. Draft a workflow, write an email, define an audience segment, review deliverability or ask a workspace question. Generated workflows start disabled. Review the steps, addresses and webhook destinations before enabling them.
+Open **ChatGPT** from the sidebar or press **⌘J / Ctrl+J** on any page (including the Broadcast Composer and Visual Automation Builder). It is a persistent chat agent grounded in your live workspace and the exact page or item you are viewing, backed by 24 read/write tools:
 
-- **Optional setup.** Use `npx wrangler secret put OPENAI_API_KEY` on your Worker or save an API key in the panel settings. Worker secrets take precedence. OpenAI bills API usage separately. Automations work without AI.
-- **Data sharing.** Running a tool sends the prompt, relevant conversation or workflow context, and workspace metadata to OpenAI. This includes domain names, template subjects, segment names, event schemas, automation names and recent health statistics. Dashboard credentials are shared at workspace level and stored in D1. Prefer a Worker secret for the API key.
-- **ChatGPT plan access.** Hosted deployments need [OpenAI approval](https://developers.openai.com/siwc/token-sharing-open-source) and an eligible OAuth client. Register the exact callback shown in the panel and configure `OPENAI_OAUTH_CLIENT_ID` and, if required, `OPENAI_OAUTH_CLIENT_SECRET`. This connects the assistant. Dashboard authentication still uses Orangepost credentials.
+- **Inspect live data:** 1–90 day delivery stats, emails and event timelines, contacts, segments (with filter previews), broadcasts, templates, automations, run logs, domains and suppressions.
+- **Build & edit directly (draft-safe):** create or update automations, run dry-run simulations, draft broadcasts and templates, create dynamic segments, register custom events and upsert contacts. ChatGPT never sends live outbound mail automatically — new broadcasts stay drafts and new automations start disabled for your review.
+- **Sign in with ChatGPT or API key:** click **Continue with ChatGPT** (OAuth 2.0 + PKCE using your ChatGPT Plus/Pro plan and live account model catalog), or set `npx wrangler secret put OPENAI_API_KEY` / save an API key in panel settings. Automations work without AI.
+- **Data sharing:** chatting sends your messages, active page context (when enabled) and workspace metadata to OpenAI (domain names, template subjects, segment names, event schemas, automation definitions with webhook secrets scrubbed, and recent health stats). Dashboard credentials stay workspace-scoped in D1.
 
 ## Why Orangepost
 
@@ -320,8 +321,9 @@ These endpoints require a full-access key. Keep it on your server.
 | `POST /automations/:id/runs/:runId/cancel` | X | Cancel a run |
 | `GET /events`, `POST /events`, `GET /events/:name`, `PATCH /events/:name`, `DELETE /events/:name` | X | List triggers and manage custom event schemas |
 | `POST /events/send`, `GET /events/logs` | X | Dispatch a live custom event or inspect recent events |
-| `GET /chatgpt/status`, `POST /chatgpt/config`, `POST /chatgpt/disconnect` | X | List available tools and manage workspace AI settings |
-| `POST /chatgpt/apps/:appId/run` | X | Run one tool with a prompt |
+| `GET /chatgpt/status`, `POST /chatgpt/config`, `POST /chatgpt/oauth/start`, `POST /chatgpt/oauth/complete`, `POST /chatgpt/disconnect` | X | Manage Sign in with ChatGPT (OAuth + PKCE), live account models, and OpenAI API key settings |
+| `POST /chatgpt/chat` | X | Multi-turn ChatGPT agent chat with live page context and 24 draft-safe Orangepost tools |
+| `POST /chatgpt/apps/:appId/run` | X | Run a single structured AI helper (e.g. visual canvas workflow generator) |
 | `POST /chatgpt/mcp` | X | Experimental JSON-RPC tools for bearer-authenticated MCP clients. The `send_event` tool triggers live workflows |
 
 </details>

@@ -43,8 +43,8 @@ const screens = {
     'Organize contacts and see who is subscribed.'],
   'automations': ['Workflow waiting for a first project, with a separate reminder branch after three days',
     'Wait for a first project. Remind only the people who need it.'],
-  'assistant': ['ChatGPT side panel showing a draft workflow beside the automations list, using example data',
-    'Turn a prompt into a draft you can review and edit.'],
+  'assistant': ['ChatGPT side panel running workspace tools and creating a draft workflow beside the automations list, using example data',
+    'Chat with live page context and 24 draft-safe Orangepost tools.'],
 };
 const tour = document.querySelector('.tour');
 const views = Object.keys(screens);
