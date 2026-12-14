@@ -1080,7 +1080,8 @@ export const chatgptApi = {
   status: () => get<ChatGptStatus>("/chatgpt/status"),
   saveConfig: (body: { client_id?: string | null; client_secret?: string | null; model?: string | null; api_key?: string | null }) =>
     post<ChatGptStatus>("/chatgpt/config", body),
-  startOAuth: () => post<{ authorize_url: string; redirect_uri: string }>("/chatgpt/oauth/start"),
+  startOAuth: () => post<{ authorize_url: string; redirect_uri: string; flow: "redirect" | "paste_callback"; dynamic: boolean }>("/chatgpt/oauth/start"),
+  completeOAuth: (callbackUrl: string) => post<ChatGptStatus>("/chatgpt/oauth/complete", { callback_url: callbackUrl }),
   disconnect: (clearApiKey = false) => post<ChatGptStatus>("/chatgpt/disconnect", { clear_api_key: clearApiKey }),
   runApp: (
     appId: ChatGptAppDef["id"],

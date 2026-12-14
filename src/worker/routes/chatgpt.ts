@@ -4,6 +4,7 @@ import type { AppEnv } from "../env";
 import { ApiError } from "../errors";
 import {
   CHATGPT_APPS,
+  completeChatGptCallbackUrl,
   completeChatGptOAuth,
   disconnectChatGpt,
   getChatGptStatus,
@@ -67,6 +68,13 @@ chatgptRoute.post("/config", async (c) => {
 chatgptRoute.post("/oauth/start", async (c) => {
   const origin = new URL(c.req.url).origin;
   return c.json(await startChatGptOAuth(c.env, origin));
+});
+
+chatgptRoute.post("/oauth/complete", async (c) => {
+  const body = await parseBody(c, z.object({ callback_url: z.string().trim().min(10, "callback_url is required").max(4000) }));
+  await completeChatGptCallbackUrl(c.env, body.callback_url);
+  const origin = new URL(c.req.url).origin;
+  return c.json(await getChatGptStatus(c.env, origin));
 });
 
 chatgptRoute.post("/disconnect", async (c) => {
@@ -181,11 +189,12 @@ chatgptPublicRoute.get("/callback", async (c) => {
   }
   const code = c.req.query("code");
   const state = c.req.query("state");
+  const clientId = c.req.query("client_id");
   if (!code || !state) {
     return c.redirect(`/#/?chatgpt_error=${encodeURIComponent("Missing code or state parameter")}`);
   }
   try {
-    await completeChatGptOAuth(c.env, code, state);
+    await completeChatGptOAuth(c.env, code, state, clientId);
     return c.redirect("/#/?chatgpt=connected");
   } catch (e) {
     const msg = e instanceof Error ? e.message : "OAuth exchange failed";

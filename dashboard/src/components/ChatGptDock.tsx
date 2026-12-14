@@ -83,7 +83,7 @@ export function ChatGptDock({ open, onClose, routeSection, requestedApp }: ChatG
   const [activeAppId, setActiveAppId] = useState<ChatGptAppDef["id"]>(() => requestedApp ?? defaultAppForRoute(routeSection));
   const [userPicked, setUserPicked] = useState(false);
   const [showSetup, setShowSetup] = useState(false);
-  const [authTab, setAuthTab] = useState<"oauth" | "api_key" | "mcp">("api_key");
+  const [authTab, setAuthTab] = useState<"oauth" | "api_key" | "mcp">("oauth");
 
   // Connection form state
   const [clientId, setClientId] = useState("");
@@ -91,6 +91,9 @@ export function ChatGptDock({ open, onClose, routeSection, requestedApp }: ChatG
   const [apiKey, setApiKey] = useState("");
   const [savingCfg, setSavingCfg] = useState(false);
   const [startingOAuth, setStartingOAuth] = useState(false);
+  const [pendingAuthUrl, setPendingAuthUrl] = useState<string | null>(null);
+  const [callbackInput, setCallbackInput] = useState("");
+  const [completingOAuth, setCompletingOAuth] = useState(false);
 
   // Runner state
   const [prompt, setPrompt] = useState("");
@@ -172,12 +175,39 @@ export function ChatGptDock({ open, onClose, routeSection, requestedApp }: ChatG
         });
       }
       const res = await chatgptApi.startOAuth();
-      window.location.href = res.authorize_url;
+      if (res.flow === "redirect") {
+        window.location.href = res.authorize_url;
+        return;
+      }
+      setPendingAuthUrl(res.authorize_url);
+      setCallbackInput("");
+      setAuthTab("oauth");
+      setShowSetup(true);
+      window.open(res.authorize_url, "_blank", "noopener,noreferrer");
     } catch (e: any) {
-      toast.error("Sign in with ChatGPT needs a Client ID", { body: e?.message ?? String(e) });
+      toast.error("Couldn't start ChatGPT sign-in", { body: e?.message ?? String(e) });
       setShowSetup(true);
       setAuthTab("oauth");
+    } finally {
       setStartingOAuth(false);
+    }
+  };
+
+  const handleCompleteCallback = async (raw?: string) => {
+    const val = (raw ?? callbackInput).trim();
+    if (!val || completingOAuth) return;
+    setCompletingOAuth(true);
+    try {
+      await chatgptApi.completeOAuth(val);
+      setPendingAuthUrl(null);
+      setCallbackInput("");
+      setShowSetup(false);
+      toast.success("Signed in with ChatGPT", { body: "Your ChatGPT plan is now connected." });
+      status.reload();
+    } catch (e: any) {
+      toast.error("Couldn't finish ChatGPT sign-in", { body: e?.message ?? String(e) });
+    } finally {
+      setCompletingOAuth(false);
     }
   };
 
@@ -461,57 +491,111 @@ export function ChatGptDock({ open, onClose, routeSection, requestedApp }: ChatG
             {authTab === "oauth" && (
               <div className="space-y-3">
                 <p className="text-[12px] text-muted leading-relaxed">
-                  Hosted ChatGPT plan access requires an approved OpenAI client with the{" "}
-                  <span className="mono text-[11px]">chatgpt.tokens.use.direct</span> scope.
+                  Sign in or sign up with your ChatGPT account to use your Plus/Pro plan directly inside Orangepost — no API key needed.
                 </p>
-                <div>
-                  <label className="label">Redirect URI</label>
-                  <div className="flex gap-1.5">
-                    <input readOnly className="input mono text-[11.5px]" value={status.data?.redirect_uri ?? ""} />
-                    <button
-                      type="button"
-                      className="btn btn-secondary btn-sm !px-2"
-                      onClick={() => status.data?.redirect_uri && copyText(status.data.redirect_uri, "Redirect URI")}
-                    >
-                      <Copy size={13} />
-                    </button>
+
+                <Button
+                  variant="primary"
+                  size="sm"
+                  className="w-full"
+                  busy={startingOAuth}
+                  icon={<PlugsConnected size={14} />}
+                  onClick={() => void handleSignInWithChatGpt()}
+                >
+                  Continue with ChatGPT
+                </Button>
+
+                {pendingAuthUrl && (
+                  <div className="p-3 rounded-[10px] border border-[var(--accent-line)] bg-raised space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[12px] font-semibold text-fg">Finish sign-in</span>
+                      <a
+                        href={pendingAuthUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="text-[11.5px] text-accent hover:underline"
+                      >
+                        Open ChatGPT tab ↗
+                      </a>
+                    </div>
+                    <p className="text-[11.5px] text-muted leading-snug">
+                      After clicking <strong className="text-fg-2">Allow</strong> on ChatGPT, copy the redirect URL from that tab&apos;s address bar (<span className="mono text-[10.5px]">http://127.0.0.1:1455/auth/callback?…</span>) and paste it below.
+                    </p>
+                    <input
+                      className="input mono text-[11.5px]"
+                      placeholder="http://127.0.0.1:1455/auth/callback?code=…"
+                      value={callbackInput}
+                      onChange={(e) => {
+                        const v = e.target.value;
+                        setCallbackInput(v);
+                        if (v.includes("code=") && v.includes("state=")) {
+                          void handleCompleteCallback(v);
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") void handleCompleteCallback();
+                      }}
+                    />
+                    <div className="flex gap-1.5">
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        className="flex-1"
+                        busy={completingOAuth}
+                        disabled={!callbackInput.trim()}
+                        onClick={() => void handleCompleteCallback()}
+                      >
+                        Complete sign-in
+                      </Button>
+                      <Button variant="secondary" size="sm" onClick={() => setPendingAuthUrl(null)}>
+                        Cancel
+                      </Button>
+                    </div>
                   </div>
-                </div>
-                <div>
-                  <label className="label">OpenAI OAuth Client ID</label>
-                  <input
-                    className="input mono text-[12px]"
-                    placeholder="oaiapp_…"
-                    value={clientId}
-                    onChange={(e) => setClientId(e.target.value)}
-                  />
-                </div>
-                <div>
-                  <label className="label">Client Secret (optional)</label>
-                  <input
-                    type="password"
-                    className="input mono text-[12px]"
-                    placeholder={status.data?.has_client_secret ? "•••••••• (saved)" : "Leave blank for PKCE"}
-                    value={clientSecret}
-                    onChange={(e) => setClientSecret(e.target.value)}
-                  />
-                </div>
-                <div className="flex gap-2 pt-1">
-                  <Button variant="secondary" size="sm" busy={savingCfg} onClick={() => void handleSaveOAuthConfig()}>
-                    Save
-                  </Button>
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    className="flex-1"
-                    busy={startingOAuth}
-                    disabled={!clientId.trim() && !status.data?.oauth_configured}
-                    icon={<PlugsConnected size={13} />}
-                    onClick={() => void handleSignInWithChatGpt()}
-                  >
-                    Sign in with ChatGPT
-                  </Button>
-                </div>
+                )}
+
+                <details className="pt-2 border-t border-line">
+                  <summary className="text-[11.5px] text-muted cursor-pointer hover:text-fg select-none">
+                    Custom OAuth Client ID (optional)
+                  </summary>
+                  <div className="mt-3 space-y-3">
+                    <div>
+                      <label className="label">Redirect URI</label>
+                      <div className="flex gap-1.5">
+                        <input readOnly className="input mono text-[11.5px]" value={status.data?.redirect_uri ?? ""} />
+                        <button
+                          type="button"
+                          className="btn btn-secondary btn-sm !px-2"
+                          onClick={() => status.data?.redirect_uri && copyText(status.data.redirect_uri, "Redirect URI")}
+                        >
+                          <Copy size={13} />
+                        </button>
+                      </div>
+                    </div>
+                    <div>
+                      <label className="label">OpenAI OAuth Client ID</label>
+                      <input
+                        className="input mono text-[12px]"
+                        placeholder="oaiapp_…"
+                        value={clientId}
+                        onChange={(e) => setClientId(e.target.value)}
+                      />
+                    </div>
+                    <div>
+                      <label className="label">Client Secret (optional)</label>
+                      <input
+                        type="password"
+                        className="input mono text-[12px]"
+                        placeholder={status.data?.has_client_secret ? "•••••••• (saved)" : "Leave blank for PKCE"}
+                        value={clientSecret}
+                        onChange={(e) => setClientSecret(e.target.value)}
+                      />
+                    </div>
+                    <Button variant="secondary" size="sm" busy={savingCfg} onClick={() => void handleSaveOAuthConfig()}>
+                      Save custom client
+                    </Button>
+                  </div>
+                </details>
               </div>
             )}
 
@@ -566,9 +650,9 @@ export function ChatGptDock({ open, onClose, routeSection, requestedApp }: ChatG
                 <div className="flex items-start gap-2.5">
                   <PlugsConnected size={16} style={{ color: "var(--accent)" }} className="mt-0.5 flex-none" />
                   <div className="min-w-0">
-                    <div className="text-[12.5px] font-semibold text-fg">Connect an AI provider</div>
+                    <div className="text-[12.5px] font-semibold text-fg">Continue with ChatGPT</div>
                     <p className="text-[11.5px] text-muted mt-0.5">
-                      When you run a tool, your prompt and workspace metadata go to OpenAI. Review drafts before applying them.
+                      Sign in or sign up with ChatGPT to use your Plus/Pro plan directly, or connect an OpenAI API key.
                     </p>
                   </div>
                 </div>
@@ -578,15 +662,13 @@ export function ChatGptDock({ open, onClose, routeSection, requestedApp }: ChatG
                     size="sm"
                     className="flex-1"
                     busy={startingOAuth}
-                    onClick={() => (status.data?.oauth_configured ? void handleSignInWithChatGpt() : setShowSetup(true))}
+                    onClick={() => void handleSignInWithChatGpt()}
                   >
-                    {status.data.oauth_configured ? "Sign in with ChatGPT" : "Set up OpenAI"}
+                    Continue with ChatGPT
                   </Button>
-                  {status.data.oauth_configured && (
-                    <Button variant="secondary" size="sm" onClick={() => { setAuthTab("api_key"); setShowSetup(true); }}>
-                      API key
-                    </Button>
-                  )}
+                  <Button variant="secondary" size="sm" onClick={() => { setAuthTab("api_key"); setShowSetup(true); }}>
+                    API key
+                  </Button>
                 </div>
               </div>
             )}

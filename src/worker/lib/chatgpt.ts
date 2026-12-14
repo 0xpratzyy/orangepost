@@ -13,11 +13,15 @@ export const OPENAI_TOKEN_URL = "https://auth.openai.com/api/accounts/oauth/toke
 export const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 export const OPENAI_RESOURCE = "https://api.openai.com/v1";
 export const OPENAI_SCOPES = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
+export const OPENAI_DYNAMIC_CLIENT_ID = "dynamic_agent_client";
+export const OPENAI_LOOPBACK_CALLBACK = "http://127.0.0.1:1455/auth/callback";
 
 const K_CONFIG = "chatgpt_config";
 const K_SESSION = "chatgpt_session";
 const K_API_KEY = "chatgpt_api_key";
 const K_OAUTH_STATE = "chatgpt_oauth_state";
+const K_HOST_ID = "chatgpt_host_id";
+const K_DYNAMIC_CLIENT = "chatgpt_dynamic_client";
 
 export const CHATGPT_MODELS = [
   { id: "gpt-5.2", label: "GPT-5.2", hint: "Best quality for workflows & strategy" },
@@ -115,6 +119,8 @@ export interface StoredChatGptProfile {
 export interface StoredChatGptSession {
   access_token: string;
   refresh_token?: string | null;
+  id_token?: string | null;
+  client_id?: string | null;
   expires_at?: number | null; // epoch ms
   scope?: string | null;
   profile?: StoredChatGptProfile | null;
@@ -123,8 +129,11 @@ export interface StoredChatGptSession {
 
 interface PendingOAuthState {
   state: string;
+  nonce: string;
   verifier: string;
   redirect_uri: string;
+  client_id: string;
+  dynamic: boolean;
   created_at: number;
 }
 
@@ -254,50 +263,127 @@ function requirePlanScope(scope: unknown): string {
   return scope;
 }
 
-export async function startChatGptOAuth(env: Env, origin: string): Promise<{ authorize_url: string; redirect_uri: string }> {
-  const cfg = await loadChatGptConfig(env);
-  if (!cfg.client_id) {
-    throw new ApiError(
-      422,
-      "missing_client_id",
-      "Add your OpenAI OAuth Client ID (oaiapp_…) first so Orangepost can start Sign in with ChatGPT.",
-    );
-  }
+async function ensureHostId(env: Env): Promise<string> {
+  const existing = await readSetting(env, K_HOST_ID);
+  if (existing && existing.startsWith("urn:uuid:")) return existing;
+  const fresh = `urn:uuid:${crypto.randomUUID()}`;
+  await writeSetting(env, K_HOST_ID, fresh);
+  return fresh;
+}
 
+function decodeJwtPayload(token: string): Record<string, unknown> {
+  try {
+    const parts = token.split(".");
+    if (parts.length < 2) return {};
+    const b64 = parts[1]!.replace(/-/g, "+").replace(/_/g, "/");
+    const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+    const bytes = Uint8Array.from(atob(padded), (c) => c.charCodeAt(0));
+    return JSON.parse(new TextDecoder().decode(bytes)) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+function isLoopbackOrigin(origin: string): boolean {
+  try {
+    const u = new URL(origin);
+    return u.protocol === "http:" && u.hostname === "127.0.0.1";
+  } catch {
+    return false;
+  }
+}
+
+export async function startChatGptOAuth(
+  env: Env,
+  origin: string,
+): Promise<{ authorize_url: string; redirect_uri: string; flow: "redirect" | "paste_callback"; dynamic: boolean }> {
+  const cfg = await loadChatGptConfig(env);
   const state = randomBase64Url(24);
+  const nonce = randomBase64Url(24);
   const verifier = randomBase64Url(48);
   const challenge = await sha256Base64Url(verifier);
-  const redirectUri = `${origin.replace(/\/+$/, "")}/chatgpt/oauth/callback`;
+
+  // If the operator explicitly configured a static hosted OpenAI OAuth client, use direct HTTPS redirect.
+  if (cfg.client_id) {
+    const redirectUri = `${origin.replace(/\/+$/, "")}/chatgpt/oauth/callback`;
+    const pending: PendingOAuthState = {
+      state,
+      nonce,
+      verifier,
+      redirect_uri: redirectUri,
+      client_id: cfg.client_id,
+      dynamic: false,
+      created_at: Date.now(),
+    };
+    await writeSetting(env, K_OAUTH_STATE, JSON.stringify(pending));
+
+    const url = new URL(OPENAI_AUTHORIZE_URL);
+    url.searchParams.set("response_type", "code");
+    url.searchParams.set("client_id", cfg.client_id);
+    url.searchParams.set("redirect_uri", redirectUri);
+    url.searchParams.set("scope", OPENAI_SCOPES);
+    url.searchParams.set("resource", OPENAI_RESOURCE);
+    url.searchParams.set("code_challenge", challenge);
+    url.searchParams.set("code_challenge_method", "S256");
+    url.searchParams.set("state", state);
+    url.searchParams.set("nonce", nonce);
+
+    return { authorize_url: url.toString(), redirect_uri: redirectUri, flow: "redirect", dynamic: false };
+  }
+
+  // Zero-setup Open-Source Dynamic Registration (`client_id=dynamic_agent_client` per OpenAI SIWC spec).
+  const hostId = await ensureHostId(env);
+  const savedDynamicClientId = await readSetting(env, K_DYNAMIC_CLIENT);
+  const prevSession = await loadChatGptSession(env);
+  const loopback = isLoopbackOrigin(origin);
+  const redirectUri = loopback ? `${origin.replace(/\/+$/, "")}/chatgpt/oauth/callback` : OPENAI_LOOPBACK_CALLBACK;
+  const clientId = savedDynamicClientId || OPENAI_DYNAMIC_CLIENT_ID;
 
   const pending: PendingOAuthState = {
     state,
+    nonce,
     verifier,
     redirect_uri: redirectUri,
+    client_id: clientId,
+    dynamic: true,
     created_at: Date.now(),
   };
   await writeSetting(env, K_OAUTH_STATE, JSON.stringify(pending));
 
   const url = new URL(OPENAI_AUTHORIZE_URL);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("client_id", cfg.client_id);
+  url.searchParams.set("client_id", clientId);
+  if (!savedDynamicClientId) {
+    url.searchParams.set("agent_name_hint", "Orangepost");
+  } else if (prevSession?.id_token) {
+    url.searchParams.set("id_token_hint", prevSession.id_token);
+  }
+  url.searchParams.set("ext_agent_host_id", hostId);
   url.searchParams.set("redirect_uri", redirectUri);
   url.searchParams.set("scope", OPENAI_SCOPES);
   url.searchParams.set("resource", OPENAI_RESOURCE);
   url.searchParams.set("code_challenge", challenge);
   url.searchParams.set("code_challenge_method", "S256");
   url.searchParams.set("state", state);
+  url.searchParams.set("nonce", nonce);
 
-  return { authorize_url: url.toString(), redirect_uri: redirectUri };
+  return {
+    authorize_url: url.toString(),
+    redirect_uri: redirectUri,
+    flow: loopback ? "redirect" : "paste_callback",
+    dynamic: true,
+  };
 }
 
 export async function completeChatGptOAuth(
   env: Env,
   code: string,
   state: string,
+  callbackClientId?: string | null,
 ): Promise<StoredChatGptSession> {
   const pending = json<PendingOAuthState | null>(await readSetting(env, K_OAUTH_STATE), null);
   if (!pending || pending.state !== state) {
-    throw new ApiError(400, "invalid_state", "OAuth state mismatch or expired. Start Sign in with ChatGPT again.");
+    throw new ApiError(400, "invalid_state", "OAuth state mismatch or expired. Click Continue with ChatGPT again.");
   }
   if (Date.now() - pending.created_at > 15 * 60_000) {
     await writeSetting(env, K_OAUTH_STATE, null);
@@ -305,17 +391,30 @@ export async function completeChatGptOAuth(
   }
 
   const cfg = await loadChatGptConfig(env);
-  if (!cfg.client_id) throw new ApiError(400, "missing_client_id", "OpenAI OAuth Client ID is not configured.");
+  let effectiveClientId = pending.client_id;
+  if (pending.dynamic) {
+    if (pending.client_id === OPENAI_DYNAMIC_CLIENT_ID) {
+      if (!callbackClientId || callbackClientId === OPENAI_DYNAMIC_CLIENT_ID) {
+        throw new ApiError(400, "missing_client_id", "Callback did not include an issued client_id. Make sure you pasted the full redirect URL.");
+      }
+      effectiveClientId = callbackClientId;
+    } else if (callbackClientId && callbackClientId !== pending.client_id) {
+      throw new ApiError(400, "client_mismatch", "Callback client_id did not match the pending registration.");
+    }
+  } else if (!effectiveClientId) {
+    effectiveClientId = cfg.client_id ?? "";
+  }
+  if (!effectiveClientId) throw new ApiError(400, "missing_client_id", "OpenAI OAuth Client ID is not configured.");
 
   const form = new URLSearchParams({
     grant_type: "authorization_code",
-    client_id: cfg.client_id,
+    client_id: effectiveClientId,
     code,
     redirect_uri: pending.redirect_uri,
     code_verifier: pending.verifier,
     resource: OPENAI_RESOURCE,
   });
-  if (cfg.client_secret) form.set("client_secret", cfg.client_secret);
+  if (!pending.dynamic && cfg.client_secret) form.set("client_secret", cfg.client_secret);
 
   const resp = await fetch(OPENAI_TOKEN_URL, {
     method: "POST",
@@ -329,19 +428,63 @@ export async function completeChatGptOAuth(
     throw new ApiError(502, "oauth_error", msg);
   }
 
+  const idToken = typeof data.id_token === "string" ? data.id_token : null;
+  const idClaims = idToken ? decodeJwtPayload(idToken) : {};
+  if (idClaims.nonce && pending.nonce && idClaims.nonce !== pending.nonce) {
+    throw new ApiError(400, "invalid_nonce", "ID token nonce mismatch. Please try signing in again.");
+  }
+  const authClaim = (idClaims["https://api.openai.com/auth"] as Record<string, unknown> | undefined) ?? {};
+  const profile: StoredChatGptProfile | null =
+    idClaims.email || idClaims.name || idClaims.sub
+      ? {
+          sub: typeof idClaims.sub === "string" ? idClaims.sub : null,
+          name: typeof idClaims.name === "string" ? idClaims.name : null,
+          email: typeof idClaims.email === "string" ? idClaims.email : null,
+          picture: typeof idClaims.picture === "string" ? idClaims.picture : null,
+          plan: typeof authClaim.chatgpt_plan_type === "string" ? authClaim.chatgpt_plan_type : null,
+        }
+      : null;
+
   const expiresIn = typeof data.expires_in === "number" ? data.expires_in : 3600;
   const session: StoredChatGptSession = {
     access_token: data.access_token,
     refresh_token: typeof data.refresh_token === "string" ? data.refresh_token : null,
+    id_token: idToken,
+    client_id: effectiveClientId,
     expires_at: Date.now() + expiresIn * 1000,
     scope: requirePlanScope(data.scope),
-    profile: null,
+    profile,
     connected_at: now(),
   };
 
+  if (pending.dynamic) {
+    await writeSetting(env, K_DYNAMIC_CLIENT, effectiveClientId);
+  }
   await writeSetting(env, K_SESSION, JSON.stringify(session));
   await writeSetting(env, K_OAUTH_STATE, null);
   return session;
+}
+
+/** Parse a pasted loopback callback URL (`http://127.0.0.1:1455/auth/callback?code=...&state=...&client_id=...`) and finish OAuth. */
+export async function completeChatGptCallbackUrl(env: Env, rawUrl: string): Promise<StoredChatGptSession> {
+  let parsed: URL;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new ApiError(422, "validation_error", "Paste the full URL from the ChatGPT redirect tab (starts with http://127.0.0.1:1455/auth/callback?…).");
+  }
+  const err = parsed.searchParams.get("error");
+  if (err) {
+    const desc = parsed.searchParams.get("error_description") || err;
+    throw new ApiError(422, "oauth_error", desc);
+  }
+  const code = parsed.searchParams.get("code");
+  const state = parsed.searchParams.get("state");
+  const clientId = parsed.searchParams.get("client_id");
+  if (!code || !state) {
+    throw new ApiError(422, "validation_error", "That URL is missing `code` or `state`. Copy the full address bar URL after clicking Allow on ChatGPT.");
+  }
+  return completeChatGptOAuth(env, code, state, clientId);
 }
 
 /** Obtain a valid Bearer token (auto-refreshing OAuth access_token if expiring within 2 minutes). */
@@ -352,14 +495,17 @@ async function effectiveBearerToken(env: Env): Promise<{ token: string; mode: "o
     const expiring = session.expires_at != null && session.expires_at < Date.now() + 120_000;
     if (expiring && session.refresh_token) {
       const cfg = await loadChatGptConfig(env);
-      if (cfg.client_id) {
+      const refreshClientId = session.client_id || (await readSetting(env, K_DYNAMIC_CLIENT)) || cfg.client_id;
+      if (refreshClientId) {
         const form = new URLSearchParams({
           grant_type: "refresh_token",
-          client_id: cfg.client_id,
+          client_id: refreshClientId,
           refresh_token: session.refresh_token,
           resource: OPENAI_RESOURCE,
         });
-        if (cfg.client_secret) form.set("client_secret", cfg.client_secret);
+        if (cfg.client_id && refreshClientId === cfg.client_id && cfg.client_secret) {
+          form.set("client_secret", cfg.client_secret);
+        }
         const resp = await fetch(OPENAI_TOKEN_URL, {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded", Accept: "application/json" },
@@ -369,7 +515,7 @@ async function effectiveBearerToken(env: Env): Promise<{ token: string; mode: "o
         if (resp.ok && typeof data.access_token === "string") {
           const updated: StoredChatGptSession = {
             ...session,
-            scope: requirePlanScope(data.scope),
+            scope: requirePlanScope(data.scope ?? session.scope),
             access_token: data.access_token,
             refresh_token: typeof data.refresh_token === "string" ? data.refresh_token : session.refresh_token,
             expires_at: Date.now() + (typeof data.expires_in === "number" ? data.expires_in : 3600) * 1000,
