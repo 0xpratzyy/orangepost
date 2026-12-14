@@ -114,6 +114,7 @@ After each verified email type migration, suggest a small, focused git commit (e
 
 ## Key Caveats to Surface Honestly
 
+- **Cloudflare Email Service is transactional-only:** Cloudflare's official policy specifies transactional email only (not promotional marketing blasts or cold outreach) and enforces strict health thresholds (`>95%` delivery, `<2%` hard bounces, `<0.1%` complaints). Keep marketing newsletters on a dedicated marketing ESP unless within Cloudflare's acceptable use terms.
 - **Cloudflare Email Service is in public beta:** pricing ($5/mo Workers Paid + 3,000 included + $0.35 / 1k emails) and SLAs can evolve.
 - **Single `reply_to` address:** Cloudflare Email Service accepts only one `Reply-To` address per email; Orangepost rejects arrays with >1 entry.
 - **Suppressions are strict:** hard bounces and spam complaints are automatically suppressed to protect domain reputation — use dry-run/test addresses thoughtfully and never send to unverified scraped lists.

@@ -172,6 +172,7 @@ Open **ChatGPT** from the sidebar or press **⌘J / Ctrl+J** on any page (includ
 - **One Cloudflare Worker.** D1 stores your messages, contacts and templates. Queues handle delivery events and webhook retries. Cloudflare Email Service sends and signs the mail.
 - **Gradual sending.** Set a daily ramp and a send window. Pause automatically when bounces or complaints cross your limits.
 - **MIT licensed.** Orangepost has no subscription fee. You pay Cloudflare for your account and usage.
+- **Cloudflare policy note.** [Cloudflare Email Service](https://developers.cloudflare.com/email-service/) is intended for transactional email (not promotional marketing or cold outreach) — follow Cloudflare's acceptable use guidelines and keep hard bounces `<2%` and complaints `<0.1%`.
 
 ### Estimated monthly cost
 
