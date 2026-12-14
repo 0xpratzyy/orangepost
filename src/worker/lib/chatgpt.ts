@@ -10,6 +10,7 @@ import { json, now } from "./util";
 export const OPENAI_ISSUER = "https://auth.openai.com";
 export const OPENAI_AUTHORIZE_URL = "https://auth.openai.com/api/accounts/authorize";
 export const OPENAI_TOKEN_URL = "https://auth.openai.com/api/accounts/oauth/token";
+export const OPENAI_MODELS_URL = "https://api.openai.com/v1/models";
 export const OPENAI_RESPONSES_URL = "https://api.openai.com/v1/responses";
 export const OPENAI_RESOURCE = "https://api.openai.com/v1";
 export const OPENAI_SCOPES = "openid profile email offline_access resource.invoke chatgpt.tokens.use.direct";
@@ -22,13 +23,20 @@ const K_API_KEY = "chatgpt_api_key";
 const K_OAUTH_STATE = "chatgpt_oauth_state";
 const K_HOST_ID = "chatgpt_host_id";
 const K_DYNAMIC_CLIENT = "chatgpt_dynamic_client";
+const K_MODEL_CACHE = "chatgpt_models_cache";
 
-export const CHATGPT_MODELS = [
-  { id: "gpt-5.2", label: "GPT-5.2", hint: "Best quality for workflows & strategy" },
+export interface ChatGptModelOption {
+  id: string;
+  label: string;
+  hint: string;
+}
+
+export const CHATGPT_MODELS: readonly ChatGptModelOption[] = [
+  { id: "gpt-5.4", label: "GPT-5.4", hint: "Best quality for workflows & strategy" },
   { id: "gpt-5-mini", label: "GPT-5 mini", hint: "Fast, crisp copy & rules" },
   { id: "gpt-4.1", label: "GPT-4.1", hint: "Reliable structured JSON" },
   { id: "o4-mini", label: "o4-mini", hint: "Deep reasoning for complex logic" },
-] as const;
+];
 
 export interface ChatGptAppDef {
   id: "workflow-architect" | "email-writer" | "segment-builder" | "deliverability-lab" | "workspace-copilot";
@@ -162,7 +170,7 @@ export async function loadChatGptConfig(env: Env): Promise<StoredChatGptConfig> 
   return {
     client_id: env.OPENAI_OAUTH_CLIENT_ID?.trim() || stored.client_id || null,
     client_secret: env.OPENAI_OAUTH_CLIENT_SECRET?.trim() || stored.client_secret || null,
-    model: stored.model || "gpt-5.2",
+    model: stored.model || null,
   };
 }
 
@@ -174,7 +182,7 @@ export async function saveChatGptConfig(
   const next: StoredChatGptConfig = {
     client_id: patch.client_id !== undefined ? (patch.client_id?.trim() || null) : cur.client_id,
     client_secret: patch.client_secret !== undefined ? (patch.client_secret?.trim() || null) : cur.client_secret,
-    model: patch.model !== undefined ? (patch.model?.trim() || "gpt-5.2") : (cur.model || "gpt-5.2"),
+    model: patch.model !== undefined ? (patch.model?.trim() || null) : (cur.model || null),
   };
   await writeSetting(env, K_CONFIG, JSON.stringify(next));
   if (patch.api_key !== undefined) {
@@ -195,7 +203,62 @@ export async function loadChatGptSession(env: Env): Promise<StoredChatGptSession
 export async function disconnectChatGpt(env: Env, opts: { clearApiKey?: boolean } = {}): Promise<void> {
   await writeSetting(env, K_SESSION, null);
   await writeSetting(env, K_OAUTH_STATE, null);
+  await writeSetting(env, K_MODEL_CACHE, null);
   if (opts.clearApiKey) await writeSetting(env, K_API_KEY, null);
+}
+
+interface ModelCache {
+  fetched_at: number;
+  models: ChatGptModelOption[];
+}
+
+/**
+ * Fetch the signed-in ChatGPT account's live model catalog via `GET https://api.openai.com/v1/models`
+ * (OpenAI SIWC docs: `.models[] | select(.visibility == "list") | {slug, display_name}`).
+ * Cached in D1 for 10 minutes so dashboard status polls stay instant.
+ */
+async function loadOAuthModels(env: Env, forceRefresh = false): Promise<ChatGptModelOption[]> {
+  if (!forceRefresh) {
+    const cached = json<ModelCache | null>(await readSetting(env, K_MODEL_CACHE), null);
+    if (cached && Array.isArray(cached.models) && cached.models.length > 0 && Date.now() - cached.fetched_at < 10 * 60_000) {
+      return cached.models;
+    }
+  }
+  try {
+    const auth = await effectiveBearerToken(env);
+    if (auth.mode !== "oauth") return [...CHATGPT_MODELS];
+    const resp = await fetch(OPENAI_MODELS_URL, {
+      headers: { Authorization: `Bearer ${auth.token}`, Accept: "application/json" },
+    });
+    if (!resp.ok) return [...CHATGPT_MODELS];
+    const body = (await resp.json().catch(() => ({}))) as {
+      models?: { slug?: string; id?: string; display_name?: string; description?: string; visibility?: string }[];
+      data?: { id?: string }[];
+    };
+    let list: ChatGptModelOption[] = [];
+    if (Array.isArray(body.models) && body.models.length > 0) {
+      const visible = body.models.filter((m) => !m.visibility || m.visibility === "list");
+      const source = visible.length > 0 ? visible : body.models;
+      list = source
+        .map((m) => {
+          const id = (m.slug || m.id || "").trim();
+          return id ? { id, label: (m.display_name || id).trim(), hint: (m.description || "").trim() } : null;
+        })
+        .filter((x): x is ChatGptModelOption => x !== null);
+    } else if (Array.isArray(body.data) && body.data.length > 0) {
+      list = body.data
+        .map((m) => (m.id ? { id: m.id, label: m.id, hint: "" } : null))
+        .filter((x): x is ChatGptModelOption => x !== null)
+        .slice(0, 20);
+    }
+    if (list.length > 0) {
+      await writeSetting(env, K_MODEL_CACHE, JSON.stringify({ fetched_at: Date.now(), models: list } satisfies ModelCache));
+      return list;
+    }
+  } catch {
+    // fallback below
+  }
+  return [...CHATGPT_MODELS];
 }
 
 export async function getChatGptStatus(env: Env, origin: string) {
@@ -207,6 +270,11 @@ export async function getChatGptStatus(env: Env, origin: string) {
 
   const mode = session?.access_token ? "oauth" : effectiveKey ? "api_key" : null;
   const redirectUri = `${origin.replace(/\/+$/, "")}/chatgpt/oauth/callback`;
+  const models = mode === "oauth" ? await loadOAuthModels(env) : [...CHATGPT_MODELS];
+  const activeModel =
+    cfg.model && models.some((m) => m.id === cfg.model)
+      ? cfg.model
+      : (models[0]?.id ?? CHATGPT_MODELS[0]!.id);
 
   return {
     connected: mode !== null,
@@ -225,8 +293,8 @@ export async function getChatGptStatus(env: Env, origin: string) {
     connected_at: session?.connected_at ?? null,
     expires_at: session?.expires_at ? new Date(session.expires_at).toISOString() : null,
     has_refresh_token: Boolean(session?.refresh_token),
-    model: cfg.model || "gpt-5.2",
-    models: CHATGPT_MODELS,
+    model: activeModel,
+    models,
     apps: CHATGPT_APPS,
   };
 }
@@ -462,6 +530,7 @@ export async function completeChatGptOAuth(
   }
   await writeSetting(env, K_SESSION, JSON.stringify(session));
   await writeSetting(env, K_OAUTH_STATE, null);
+  await writeSetting(env, K_MODEL_CACHE, null);
   return session;
 }
 
@@ -727,7 +796,13 @@ export async function runChatGptApp(
 ): Promise<Record<string, unknown>> {
   const auth = await effectiveBearerToken(env);
   const cfg = await loadChatGptConfig(env);
-  const model = opts.model || cfg.model || "gpt-5.2";
+  let model = opts.model || cfg.model || CHATGPT_MODELS[0]!.id;
+  if (auth.mode === "oauth") {
+    const allowed = await loadOAuthModels(env);
+    if (allowed.length > 0 && !allowed.some((m) => m.id === model)) {
+      model = allowed[0]!.id;
+    }
+  }
   const snapshot = await buildWorkspaceSnapshot(env);
   const instructions = appSystemPrompt(appId, snapshot);
 
