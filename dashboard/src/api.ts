@@ -1075,6 +1075,70 @@ export interface ChatGptStatus {
   apps: ChatGptAppDef[];
 }
 
+export interface ChatPageContext {
+  path: string;
+  section: string;
+  entity_id?: string | null;
+  sub?: string | null;
+}
+
+export interface ChatToolTrace {
+  name: string;
+  label: string;
+  ok: boolean;
+  summary: string;
+  route?: string | null;
+}
+
+export type ChatArtifact =
+  | {
+      kind: "automation";
+      id: string;
+      name: string;
+      description?: string | null;
+      status: string;
+      trigger_event: string;
+      steps: { key: string; type: string; label?: string }[];
+      route: string;
+    }
+  | {
+      kind: "template";
+      id: string;
+      name: string;
+      subject: string;
+      status: string;
+      html_preview: string;
+      route: string;
+    }
+  | {
+      kind: "broadcast";
+      id: string;
+      name: string;
+      subject: string;
+      status: string;
+      html_preview: string;
+      route: string;
+    }
+  | {
+      kind: "segment";
+      id: string;
+      name: string;
+      dynamic: boolean;
+      match_count?: number;
+      filter?: { match: "all" | "any"; rules: { field: string; op: string; value?: string; key?: string }[] } | null;
+      route: string;
+    };
+
+export interface ChatAgentResponse {
+  message: string;
+  model: string;
+  mode: "oauth" | "api_key";
+  tool_calls: ChatToolTrace[];
+  artifacts: ChatArtifact[];
+  context_summary: string | null;
+  usage: unknown;
+}
+
 export const chatgptApi = {
   statusPath: () => "/chatgpt/status",
   status: () => get<ChatGptStatus>("/chatgpt/status"),
@@ -1083,6 +1147,11 @@ export const chatgptApi = {
   startOAuth: () => post<{ authorize_url: string; redirect_uri: string; flow: "redirect" | "paste_callback"; dynamic: boolean }>("/chatgpt/oauth/start"),
   completeOAuth: (callbackUrl: string) => post<ChatGptStatus>("/chatgpt/oauth/complete", { callback_url: callbackUrl }),
   disconnect: (clearApiKey = false) => post<ChatGptStatus>("/chatgpt/disconnect", { clear_api_key: clearApiKey }),
+  chat: (body: {
+    messages: { role: "user" | "assistant"; content: string }[];
+    page_context?: ChatPageContext | null;
+    model?: string;
+  }) => post<ChatAgentResponse>("/chatgpt/chat", body),
   runApp: (
     appId: ChatGptAppDef["id"],
     body: { prompt: string; history?: { role: "user" | "assistant"; content: string }[]; model?: string; extra_context?: Record<string, unknown> },

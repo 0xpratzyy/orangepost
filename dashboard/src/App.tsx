@@ -4,7 +4,7 @@ import {
 } from "@phosphor-icons/react";
 import {
   broadcastsApi, settingsApi, signOut, useApi, useAuth,
-  type BroadcastListItem, type ChatGptAppDef, type List, type SetupStatus, type Stats, type Webhook,
+  type BroadcastListItem, type ChatGptAppDef, type ChatPageContext, type List, type SetupStatus, type Stats, type Webhook,
 } from "./api";
 import { href, navigate, useRoute } from "./router";
 import { CommandPalette, NAV, pushRecent } from "./CommandPalette";
@@ -216,20 +216,35 @@ function Shell() {
     (segs[0] === "broadcasts" && segs[2] === "edit") ||
     fullBleed ||
     segs[0] === "welcome";
+  const isWelcome = segs[0] === "welcome";
+  const pageContext: ChatPageContext = (() => {
+    const s0 = segs[0] ?? "";
+    const s1 = segs[1] ?? null;
+    const s2 = segs[2] ?? null;
+    if (s0 === "audience" && s1 === "contacts" && s2) {
+      return { path: `/${path}`, section: "audience", sub: "contacts", entity_id: s2 };
+    }
+    if (s0 === "emails" && s1 === "receiving" && s2) {
+      return { path: `/${path}`, section: "emails", sub: "receiving", entity_id: s2 };
+    }
+    return { path: path ? `/${path}` : "/", section: s0, entity_id: s1, sub: s2 };
+  })();
   const route = useRouteElement();
   const [rail, setRail] = useState(readRail);
   const [sheet, setSheet] = useState(false);
   const [palette, setPalette] = useState(false);
   const [dockOpen, setDockOpen] = useState(false);
   const [dockApp, setDockApp] = useState<ChatGptAppDef["id"] | null>(null);
+  const [dockPrompt, setDockPrompt] = useState<string | null>(null);
   const pane = useRef<HTMLDivElement>(null);
   const data = useShellData();
   useOnboardingRedirect();
 
   useEffect(() => {
     const onOpen = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ open?: boolean; app?: ChatGptAppDef["id"] | null }>).detail;
+      const detail = (ev as CustomEvent<{ open?: boolean; app?: ChatGptAppDef["id"] | null; prompt?: string | null }>).detail;
       if (detail?.app) setDockApp(detail.app);
+      if (detail?.prompt) setDockPrompt(detail.prompt);
       setDockOpen(detail?.open ?? true);
     };
     window.addEventListener("orangepost:chatgpt", onOpen);
@@ -295,7 +310,7 @@ function Shell() {
             <Suspense fallback={<PageFallback />}>{route.el}</Suspense>
           </main>
 
-          {!focus && !dockOpen && (
+          {!isWelcome && !dockOpen && (
             <button
               type="button"
               onClick={() => setDockOpen(true)}
@@ -311,12 +326,18 @@ function Shell() {
           )}
         </div>
 
-        {!focus && (
+        {!isWelcome && (
           <ChatGptDock
             open={dockOpen}
             onClose={() => setDockOpen(false)}
             routeSection={active}
+            pageContext={pageContext}
             requestedApp={dockApp}
+            requestedPrompt={dockPrompt}
+            onConsumeRequest={() => {
+              setDockApp(null);
+              setDockPrompt(null);
+            }}
           />
         )}
       </div>

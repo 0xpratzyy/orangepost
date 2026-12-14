@@ -623,7 +623,7 @@ export default function AutomationBuilder({ id }: { id: string }) {
                     <p className="text-muted">
                       Add an OpenAI API key or connect an approved ChatGPT client from the side panel.
                     </p>
-                    <Button size="sm" variant="primary" onClick={() => { navigate("/automations"); window.setTimeout(() => openChatGptDock("workflow-architect"), 60); }}>
+                    <Button size="sm" variant="primary" onClick={() => openChatGptDock("workflow-architect")}>
                       Connect ChatGPT
                     </Button>
                   </div>

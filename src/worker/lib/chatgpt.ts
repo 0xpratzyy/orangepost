@@ -217,7 +217,7 @@ interface ModelCache {
  * (OpenAI SIWC docs: `.models[] | select(.visibility == "list") | {slug, display_name}`).
  * Cached in D1 for 10 minutes so dashboard status polls stay instant.
  */
-async function loadOAuthModels(env: Env, forceRefresh = false): Promise<ChatGptModelOption[]> {
+export async function loadOAuthModels(env: Env, forceRefresh = false): Promise<ChatGptModelOption[]> {
   if (!forceRefresh) {
     const cached = json<ModelCache | null>(await readSetting(env, K_MODEL_CACHE), null);
     if (cached && Array.isArray(cached.models) && cached.models.length > 0 && Date.now() - cached.fetched_at < 10 * 60_000) {
@@ -557,7 +557,7 @@ export async function completeChatGptCallbackUrl(env: Env, rawUrl: string): Prom
 }
 
 /** Obtain a valid Bearer token (auto-refreshing OAuth access_token if expiring within 2 minutes). */
-async function effectiveBearerToken(env: Env): Promise<{ token: string; mode: "oauth" | "api_key" }> {
+export async function effectiveBearerToken(env: Env): Promise<{ token: string; mode: "oauth" | "api_key" }> {
   const session = await loadChatGptSession(env);
   if (session?.access_token) {
     requirePlanScope(session.scope);
@@ -734,7 +734,7 @@ TASK: Help the user operate and grow with Orangepost (emails, broadcasts, warmup
 }
 
 // Plan inference requires a stream. Only apply a fully completed response.
-function completedResponse(stream: string): Record<string, unknown> {
+export function completedResponse(stream: string): Record<string, unknown> {
   for (const line of stream.split(/\r?\n/)) {
     if (!line.startsWith("data:")) continue;
     const data = line.slice(5).trim();
@@ -745,7 +745,7 @@ function completedResponse(stream: string): Record<string, unknown> {
   throw new ApiError(502, "openai_error", "OpenAI did not complete the response. Please retry.");
 }
 
-function extractResponseText(data: Record<string, unknown>): string {
+export function extractResponseText(data: Record<string, unknown>): string {
   if (typeof data.output_text === "string" && data.output_text.trim()) return data.output_text;
   const output = Array.isArray(data.output) ? data.output : [];
   const chunks: string[] = [];

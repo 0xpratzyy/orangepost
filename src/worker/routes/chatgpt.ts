@@ -13,6 +13,7 @@ import {
   startChatGptOAuth,
   type ChatGptAppDef,
 } from "../lib/chatgpt";
+import { runChatGptAgent } from "../lib/chatgpt-agent";
 import { dispatchEvent } from "../lib/automations";
 
 // Management routes mounted at /chatgpt (auth + full_access enforced in index.ts).
@@ -36,6 +37,23 @@ const runAppSchema = z.object({
     .optional(),
   model: z.string().max(80).optional(),
   extra_context: z.record(z.string(), z.unknown()).optional(),
+});
+
+const chatSchema = z.object({
+  messages: z
+    .array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().trim().min(1).max(16000) }))
+    .min(1, "At least one message is required")
+    .max(40),
+  page_context: z
+    .object({
+      path: z.string().max(300),
+      section: z.string().max(80),
+      entity_id: z.string().max(160).nullable().optional(),
+      sub: z.string().max(80).nullable().optional(),
+    })
+    .nullable()
+    .optional(),
+  model: z.string().max(80).optional(),
 });
 
 async function parseBody<T>(c: { req: { json(): Promise<unknown> } }, schema: z.ZodType<T>): Promise<T> {
@@ -82,6 +100,16 @@ chatgptRoute.post("/disconnect", async (c) => {
   await disconnectChatGpt(c.env, { clearApiKey: Boolean(body.clear_api_key) });
   const origin = new URL(c.req.url).origin;
   return c.json(await getChatGptStatus(c.env, origin));
+});
+
+chatgptRoute.post("/chat", async (c) => {
+  const body = await parseBody(c, chatSchema);
+  const res = await runChatGptAgent(c.env, {
+    messages: body.messages,
+    pageContext: body.page_context ?? null,
+    model: body.model,
+  });
+  return c.json(res);
 });
 
 chatgptRoute.post("/apps/:appId/run", async (c) => {
