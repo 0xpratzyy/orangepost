@@ -21,8 +21,8 @@ import {
 } from "../components/broadcast/VisualContent";
 import { emailHtmlFromDoc, emptyDoc, isDocEmpty, parseEmailDoc, type EmailDoc, type EmailEditorHandle, type EmailStyles, type SelectedBlock } from "../components/editor";
 import {
-  browserTz, checkWhen, dayGapValid, deliverySummary, firstBatch, fmtWall, fmtWhenFull, formFromBroadcast, parseScheduleText, planText, projectRamp, tzAbbr,
-  warmupFromForm, windowValid, type DeliveryForm, type DeliveryMode,
+  browserTz, checkWhen, dayGapValid, deliveryPartsChanged, deliverySummary, firstBatch, fmtWall, fmtWhenFull, formFromBroadcast, parseScheduleText, planText, projectRamp, tzAbbr,
+  warmupFromForm, windowValid, type DeliveryForm, type DeliveryMode, type DeliveryPart,
 } from "../components/broadcast/delivery";
 
 /* Broadcast composer (DESIGN_SPEC §5.5): a takeover inside the frame. Left: tabs (Details, Content,
@@ -161,7 +161,8 @@ type SaveState = { status: "idle" | "saving" | "saved" | "error"; at?: number; e
 
 function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Broadcast; reload: () => void; domains: Domain[]; segments: Segment[]; settings: Settings | null; loadFail: LoadFail }) {
   const id = b.id;
-  const readOnly = b.outbox.created_via === "api";
+  // Drafts made through the API are edited here like any other, but keep the delivery settings the API gave them.
+  const fromApi = b.outbox.created_via === "api";
   const scheduled = b.outbox.state === "scheduled";
   const online = useOnline();
 
@@ -188,13 +189,14 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
   const isNew = (d: Domain | null) => !d || d.outbox?.warmup_day != null || (d.emails ?? 0) < 1000;
 
   const [form, setFormState] = useState<DeliveryForm>(() => {
-    const f = formFromBroadcast(b.outbox, b.scheduled_at, eligibleGuess, b.outbox.ramp.mode === "none" && !b.scheduled_at && settings?.defaults.delivery_mode !== "all_at_once" && isNew(initialDomain), b.outbox.window?.tz ?? browserTz(), {
+    const f = formFromBroadcast(b.outbox, b.scheduled_at, eligibleGuess, !fromApi && b.outbox.ramp.mode === "none" && !b.scheduled_at && settings?.defaults.delivery_mode !== "all_at_once" && isNew(initialDomain), b.outbox.window?.tz ?? browserTz(), {
       warmupPlan: settings?.defaults.warmup_schedule?.length ? planText(settings.defaults.warmup_schedule) : undefined,
       dayGap: settings?.defaults.day_gap_hours,
     });
     if (b.outbox.state !== "draft") return f;
     const local = readLocal(b.id);
-    const mode = local.mode && (local.mode !== "gradual" || f.mode === "gradual") ? local.mode : f.mode;
+    // An API draft's ramp can change behind this browser's back, so the server's wins over the remembered mode.
+    const mode = fromApi && f.mode === "gradual" ? f.mode : local.mode && (local.mode !== "gradual" || f.mode === "gradual") ? local.mode : f.mode;
     return { ...f, mode, when: local.when ?? f.when, gradualStart: local.gradualStart ?? f.gradualStart };
   });
   const formRef = useRef(form);
@@ -209,6 +211,9 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
   // html without editor_json as hand-written (it detaches the visual doc), and a doc this client couldn't parse is
   // never clobbered by an unrelated name or subject save.
   const contentTouched = useRef(false);
+  // Same idea for delivery on API drafts: the form can't hold every API config (a window without a ramp, a 1.3x
+  // multiplier), so each part stays out of the autosave until it's changed here.
+  const untouched = useRef(new Set<DeliveryPart>(fromApi ? ["ramp", "pacing", "safety"] : []));
   const [eligible, setEligible] = useState<number | null>(null);
 
   /* ---------- autosave ---------- */
@@ -219,16 +224,19 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
     const body: BroadcastInput = {
       name: d.name, from: d.from, reply_to: d.reply_to, subject: d.subject, preview_text: d.preview_text || null,
       text: d.text, topic_id: d.topic_id, template_id: d.template_id,
-      pacing_seconds: f.pacing >= 1 && f.pacing <= 3600 ? f.pacing : undefined,
-      safety: f.safety,
     };
+    const keep = untouched.current;
+    if (!keep.has("pacing") && f.pacing >= 1 && f.pacing <= 3600) body.pacing_seconds = f.pacing;
+    if (!keep.has("safety")) body.safety = f.safety;
     if (d.segment_ids.length > 1) body.segment_ids = d.segment_ids;
     else if (d.segment_ids.length === 1) body.segment_id = d.segment_ids[0];
     if (contentTouched.current) { body.html = d.html || null; body.editor_json = d.editor_json; }
     if (b.outbox.state === "draft") body.draft = true;
-    const planOk = !(f.mode === "gradual" && f.plan === "custom" && parseScheduleText(f.custom).error);
-    if (planOk) body.warmup = warmupFromForm(f);
-    body.window = f.mode === "gradual" ? (windowValid(f.window) ? f.window : undefined) : null;
+    if (!keep.has("ramp")) {
+      const planOk = !(f.mode === "gradual" && f.plan === "custom" && parseScheduleText(f.custom).error);
+      if (planOk) body.warmup = warmupFromForm(f);
+      body.window = f.mode === "gradual" ? (windowValid(f.window) ? f.window : undefined) : null;
+    }
     if (scheduled) {
       const useWhen = f.mode === "schedule" || (f.mode === "gradual" && f.gradualStart === "schedule");
       const w = useWhen ? checkWhen(f.when, f.window.tz) : null;
@@ -274,12 +282,12 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
   flushRef.current = flush;
 
   const queue = useCallback(() => {
-    if (readOnly || stopped.current) return;
+    if (stopped.current) return;
     pending.current = true;
     setDirty(true);
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => { void flushRef.current(); }, 800);
-  }, [readOnly]);
+  }, []);
 
   // Closing or reloading the tab skips the unmount flush, so warn while an edit is unsaved.
   useEffect(() => {
@@ -302,6 +310,7 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
     queue();
   }, [queue]);
   const setForm = useCallback((patch: Partial<DeliveryForm>) => {
+    for (const part of deliveryPartsChanged(formRef.current, patch)) untouched.current.delete(part);
     formRef.current = { ...formRef.current, ...patch };
     setFormState(formRef.current);
     writeLocal(id, formRef.current);
@@ -329,7 +338,9 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
   const usesWhen = form.mode === "schedule" || (form.mode === "gradual" && form.gradualStart === "schedule");
   const when = useMemo(() => (usesWhen ? checkWhen(form.when, whenTz) : { date: null, error: null }), [usesWhen, form.when, whenTz]);
   const startAt = usesWhen && when.date && !when.error ? when.date : new Date(Date.now() + 120_000);
-  const fb = form.mode === "gradual" ? firstBatch(startAt, windowValid(form.window) ? form.window : null) : { at: startAt, outside: false };
+  // Now and Schedule have no window of their own; one the API set still applies until the ramp is edited here.
+  const apiWindow = form.mode !== "gradual" && untouched.current.has("ramp") ? b.outbox.window : null;
+  const fb = firstBatch(startAt, form.mode === "gradual" ? (windowValid(form.window) ? form.window : null) : apiWindow);
 
   const domainCaps = useMemo(() => {
     const w = warmupQ.data;
@@ -359,13 +370,13 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
   const [serverChecks, setServerChecks] = useState<PreflightCheck[] | null>(null);
   const savedAt = save.status === "saved" ? save.at ?? 0 : 0;
   useEffect(() => {
-    if (readOnly || b.outbox.state !== "draft") return;
+    if (b.outbox.state !== "draft") return;
     let live = true;
     const t = window.setTimeout(() => {
       broadcastsApi.preflight(id).then((r) => { if (live) setServerChecks(r.checks); }).catch(() => {});
     }, savedAt ? 1200 : 300);
     return () => { live = false; window.clearTimeout(t); };
-  }, [id, savedAt, readOnly, b.outbox.state]);
+  }, [id, savedAt, b.outbox.state]);
 
   const blockers: string[] = [];
   if (usesWhen && when.error) blockers.push(when.error);
@@ -447,7 +458,7 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
   useEffect(() => { if (!showCanvas) setBlock(null); }, [showCanvas]);
   const canvas = (
     <VisualCanvas
-      doc={visualDoc} html={draft.html} onChange={onVisualChange} propertyKeys={propKeyList} previewVars={previewVars} readOnly={readOnly}
+      doc={visualDoc} html={draft.html} onChange={onVisualChange} propertyKeys={propKeyList} previewVars={previewVars}
       handleRef={visual} onSelectedBlockChange={wide ? setBlock : undefined}
     />
   );
@@ -484,13 +495,15 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
     navigate("/broadcasts");
   };
 
+  /** Review shows this form's ramp and window, so an untouched API ramp is saved as shown before it can launch. */
+  const saveForReview = useCallback(() => {
+    if (formRef.current.mode === "gradual" && untouched.current.delete("ramp")) pending.current = true;
+    return flush();
+  }, [flush]);
+
   const unschedule = async () => {
     try { await flush(); await broadcastsApi.cancel(id); toast.success("Moved back to drafts"); reload(); }
     catch (e) { toast.error("Couldn't unschedule", { body: (e as Error).message }); }
-  };
-  const duplicate = async () => {
-    try { const r = await broadcastsApi.duplicate(id); navigate(`/broadcasts/${r.id}/edit`); }
-    catch (e) { toast.error("Couldn't duplicate", { body: (e as Error).message }); }
   };
   const [replacing, setReplacing] = useState<{ id: string; name: string } | null>(null);
   const hasContent = () => {
@@ -520,6 +533,9 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
 
   const tz = form.window.tz;
   const schedIso = usesWhen && when.date && !when.error ? when.date.toISOString() : null;
+  const apiWindowLine = apiWindow ? `${apiWindow.start}–${apiWindow.end} ${tzAbbr(apiWindow.tz)}` : null;
+  /** Set when an API window pushes a Now or Schedule send past the time picked here. */
+  const heldUntil = apiWindow && fb.outside ? fb.at : null;
   const recap: MetaItem[] = [
     { label: "From", value: draft.from || null, span: true },
     { label: "Reply-to", value: draft.reply_to.length ? draft.reply_to.join(", ") : null },
@@ -527,17 +543,17 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
     { label: "Subject", value: draft.subject || null, span: true },
     { label: "Preview", value: draft.preview_text || null, span: true },
     { label: picked.length > 1 ? "Segments" : "Segment", value: segment ? <>{picked.map((p) => p.name).join(", ")} · <Num>{total.toLocaleString("en-US")}</Num> will receive</> : null, span: true },
-    { label: "Delivery", value: deliverySummary(form), span: true },
-    { label: "Starts", value: schedIso ? <Num>{fmtWhenFull(new Date(schedIso), tz)}</Num> : "Now, after a 2-minute buffer", span: true },
+    { label: "Delivery", value: apiWindowLine ? `${deliverySummary(form)} · window ${apiWindowLine}` : deliverySummary(form), span: true },
+    { label: "Starts", value: heldUntil ? <><Num>{fmtWhenFull(heldUntil, tz)}</Num>, when the send window opens</> : schedIso ? <Num>{fmtWhenFull(new Date(schedIso), tz)}</Num> : "Now, after a 2-minute buffer", span: true },
   ];
   const firstPlanned = projection.days[0]?.planned ?? total;
   const firstBatchLine = form.mode === "gradual"
     ? <>First batch: {firstPlanned.toLocaleString("en-US")} on {fmtWall(fb.at, tz)} {tzAbbr(tz, fb.at)} · 1 every {form.pacing} s</>
-    : <>{schedIso ? `Starts ${fmtWall(new Date(schedIso), tz)} ${tzAbbr(tz)}` : "Starts in 2 minutes"} · 1 every {form.pacing} s</>;
+    : <>{heldUntil ? `Starts ${fmtWall(heldUntil, tz)} ${tzAbbr(tz, heldUntil)}` : schedIso ? `Starts ${fmtWall(new Date(schedIso), tz)} ${tzAbbr(tz)}` : "Starts in 2 minutes"} · 1 every {form.pacing} s</>;
 
   const onLaunched = () => {
-    const at = schedIso ? new Date(schedIso) : new Date(Date.now() + 120_000);
-    toast.success(schedIso ? <>Scheduled for <Num>{fmtWall(at, tz)}</Num></> : <>Sending starts at <Num>{at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</Num>. Cancel within <Num>2</Num> minutes from this page.</>);
+    const at = heldUntil ?? (schedIso ? new Date(schedIso) : new Date(Date.now() + 120_000));
+    toast.success(heldUntil || schedIso ? <>Scheduled for <Num>{fmtWall(at, tz)}</Num></> : <>Sending starts at <Num>{at.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}</Num>. Cancel within <Num>2</Num> minutes from this page.</>);
     replaceRoute(`/broadcasts/${id}?locked=1`); // the detail page explains why
   };
 
@@ -547,7 +563,7 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
     : save.status === "error" ? <span className="text-danger">Not saved</span>
     : !online ? <span className="text-warn">Offline</span>
     : dirty ? <span className="text-muted">Unsaved…</span>
-    : save.status === "saved" && save.at ? <SavedAgo at={save.at} /> : readOnly ? <span className="text-faint">Read-only</span> : null;
+    : save.status === "saved" && save.at ? <SavedAgo at={save.at} /> : null;
 
   const settingsWarn = loadFail.settings && (
     <Callout tone="warn" className="mb-4" actions={<Button size="sm" variant="ghost" onClick={loadFail.settings.reload}>Retry</Button>}>
@@ -570,16 +586,16 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
     <>
       {contentTab === "visual" && (
         <div className="grid grid-cols-[minmax(0,1fr)] gap-3">
-          {wide && visualDoc && <div className="sticky top-0 z-[5] bg-[var(--bg)]"><SelectedBlockStrip block={showCanvas ? block : null} styles={visualDoc.styles} handle={visual} readOnly={readOnly} /></div>}
+          {wide && visualDoc && <div className="sticky top-0 z-[5] bg-[var(--bg)]"><SelectedBlockStrip block={showCanvas ? block : null} styles={visualDoc.styles} handle={visual} /></div>}
           <div className="min-w-0">{canvas}</div>
           {visualDoc && <ContentLines size={size} hasUnsub={hasUnsub} unknownTags={unknownTags} onAddUnsub={addUnsubscribe} postal={!!settings?.postal_address} unsubLabel="Add footer" />}
-          {visualDoc && <StylesDisclosure styles={visualDoc.styles} onChange={setStyles} readOnly={readOnly} />}
+          {visualDoc && <StylesDisclosure styles={visualDoc.styles} onChange={setStyles} />}
         </div>
       )}
       {contentTab === "html" && (
         <>
           {draft.editor_json ? (
-            <div className="flex items-center gap-3"><div className="flex-1 min-w-0"><GeneratedBanner onDetach={detach} readOnly={readOnly} /></div><span className="mb-2"><SizeMeter size={size} /></span></div>
+            <div className="flex items-center gap-3"><div className="flex-1 min-w-0"><GeneratedBanner onDetach={detach} /></div><span className="mb-2"><SizeMeter size={size} /></span></div>
           ) : (
             <div className="flex flex-wrap items-center gap-1 mb-2">
               <MergeMenu properties={propList} onInsert={(t) => editor.current?.insert(t)} />
@@ -589,7 +605,7 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
               <SizeMeter size={size} />
             </div>
           )}
-          <HtmlEditor ref={editor} value={draft.html} onChange={(v) => edit({ html: v })} propertyKeys={propKeys} readOnly={readOnly || !!draft.editor_json} placeholder="<p>Hi {{{contact.first_name|there}}},</p>" />
+          <HtmlEditor ref={editor} value={draft.html} onChange={(v) => edit({ html: v })} propertyKeys={propKeys} readOnly={!!draft.editor_json} placeholder="<p>Hi {{{contact.first_name|there}}},</p>" />
           <div className="mt-2"><ContentLines size={size} hasUnsub={hasUnsub} unknownTags={unknownTags} onAddUnsub={addUnsubscribe} postal={!!settings?.postal_address} unsubLabel={draft.editor_json ? "Add footer" : "Add link"} /></div>
         </>
       )}
@@ -643,14 +659,14 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
         {previewable && <Segmented label="View" value={pane} onChange={setPane} options={[{ id: "edit", label: "Edit" }, { id: "preview", label: "Preview" }]} />}
       </div>
 
-      <fieldset disabled={readOnly} className="min-w-0 border-0 p-0 m-0">
+      <div className="min-w-0">
         {showPreview ? (
           <>
             <div className="mb-4"><InboxLine from={draft.from} subject={preview.subject} previewText={preview.previewText} /></div>
             {draft.html.trim() ? <PreviewFrame html={preview.html} device={device} theme={theme} invert={invert} /> : <PreviewEmpty />}
           </>
         ) : contentBody}
-      </fieldset>
+      </div>
 
       <div className="mt-8 pt-4 border-t border-line flex items-center gap-3">
         <p className="flex-1 text-[12px] text-muted">{!draft.subject.trim() ? "Add a subject." : !hasUnsub ? "No unsubscribe link yet; a footer is added when sending." : "Looks good. Next, pick who gets it."}</p>
@@ -729,6 +745,7 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
           </>
         )}
         {form.mode === "schedule" && <WhenField form={form} setForm={setForm} when={when} />}
+        {apiWindowLine && <p className="text-[13px] text-muted -mt-2">Only sends between <Num>{apiWindowLine}</Num>, set through the API.</p>}
         {gradual && (
           <>
             <Field label="Start">
@@ -736,19 +753,19 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
             </Field>
             {form.gradualStart === "schedule" && <WhenField form={form} setForm={setForm} when={when} />}
             {fb.outside && <p className="mono text-[12px] text-muted -mt-2">First batch: {fmtWall(fb.at, tz)} {tzAbbr(tz, fb.at)} (outside the window now)</p>}
-            <PlanEditor form={form} set={setForm} disabled={readOnly} hideGap />
+            <PlanEditor form={form} set={setForm} hideGap />
             {segment ? <RampProjectionView projection={projection} showDays={false} /> : <p className="text-[13px] text-muted">Pick a segment to see the ramp.</p>}
           </>
         )}
       </div>
 
       <SectionTitle title="Safety" />
-      <SafetyEditor safety={form.safety} onChange={(s) => setForm({ safety: s })} onCustom={() => advancedOpen(true)} disabled={readOnly} compact />
+      <SafetyEditor safety={form.safety} onChange={(s) => setForm({ safety: s })} onCustom={() => advancedOpen(true)} compact />
 
       <div className="mt-6">
         <DeliveryAdvanced
-          form={form} set={setForm} open={form.advanced} onOpenChange={advancedOpen} showGap={gradual} disabled={readOnly}
-          lead={gradual ? <WindowEditor form={form} set={setForm} largestDay={largest} disabled={readOnly} hidePacing /> : undefined}
+          form={form} set={setForm} open={form.advanced} onOpenChange={advancedOpen} showGap={gradual}
+          lead={gradual ? <WindowEditor form={form} set={setForm} largestDay={largest} hidePacing /> : undefined}
           leadSummary={windowLine} leadInvalid={gradual && !windowValid(form.window)}
         />
       </div>
@@ -756,7 +773,7 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
       <div className="mt-8 pt-4 border-t border-line flex items-center gap-3">
         <Button size="sm" variant="ghost" onClick={() => goTab("write")}>← Write</Button>
         <p className="flex-1 text-[12px] text-muted text-right">{blockers.length ? blockers[0] : !draft.segment_ids.length ? "Pick who gets it." : !draft.from.trim() ? "Add a From address." : "Recipient checks run in review."}</p>
-        <Button size="sm" variant="primary" disabled={readOnly || blockers.length > 0} onClick={() => setReview(true)}>Review &amp; send</Button>
+        <Button size="sm" variant="primary" disabled={blockers.length > 0} onClick={() => setReview(true)}>Review &amp; send</Button>
       </div>
       <div className="h-16" />
     </>
@@ -769,7 +786,7 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
       </div>
       <div className="mt-4 mb-1"><InboxLine from={draft.from} subject={preview.subject} previewText={preview.previewText} /></div>
       <div className="pt-6">{draft.html.trim() ? <PreviewFrame html={preview.html} device={device} theme={theme} invert={invert} /> : <PreviewEmpty />}</div>
-      <LintRail hasUnsub={hasUnsub} unknown={unknownTags} subjectEmpty={!draft.subject.trim()} size={size} onAddUnsub={readOnly ? undefined : addUnsubscribe} textAuto={draft.text === null} server={serverChecks} stale={dirty || save.status === "saving"} />
+      <LintRail hasUnsub={hasUnsub} unknown={unknownTags} subjectEmpty={!draft.subject.trim()} size={size} onAddUnsub={addUnsubscribe} textAuto={draft.text === null} server={serverChecks} stale={dirty || save.status === "saving"} />
     </div>
   );
 
@@ -779,7 +796,7 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
         <button type="button" className="icon-btn flex-none" aria-label="Back to broadcasts" title="Back to broadcasts" onClick={() => void back()}><ArrowLeft size={15} /></button>
         <span className="text-[13px] text-muted hidden sm:inline flex-none">Broadcasts /</span>
         <input
-          aria-label="Broadcast name" value={draft.name} disabled={readOnly} onChange={(e) => edit({ name: e.target.value })} placeholder="Untitled"
+          aria-label="Broadcast name" value={draft.name} onChange={(e) => edit({ name: e.target.value })} placeholder="Untitled"
           className="min-w-0 flex-1 sm:flex-none sm:w-[260px] h-[28px] px-[6px] -ml-[2px] rounded-[6px] bg-transparent border-0 outline-none text-[13px] font-semibold text-fg hover:bg-[var(--hover)] focus:bg-[var(--sunk)] transition-colors"
         />
         <span className="text-[12px] hidden md:inline flex-none" aria-live="polite">{statusEl}</span>
@@ -789,22 +806,18 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
           { id: "send", label: tabLabel("2 · Send", issues.send) },
         ]} />
         <span className="flex-1 hidden sm:block" />
-        <SendTestPopover broadcastId={id} contacts={previewContacts.data?.data ?? []} beforeSend={flush} onSent={reload} disabled={readOnly} />
-        <Button variant="accent" icon={<PaperPlaneRight size={14} />} disabled={readOnly || blockers.length > 0} title={blockers[0]} onClick={() => setReview(true)}>
+        <SendTestPopover broadcastId={id} contacts={previewContacts.data?.data ?? []} beforeSend={flush} onSent={reload} />
+        <Button variant="accent" icon={<PaperPlaneRight size={14} />} disabled={blockers.length > 0} title={blockers[0]} onClick={() => setReview(true)}>
           <span className="sm:hidden">Review</span><span className="hidden sm:inline">Review &amp; send</span>
         </Button>
         <RefreshEdge loading={save.status === "saving"} error={save.status === "error"} className="absolute left-0 right-0 bottom-[-1px]" />
       </TopBarShell>
 
-      {(scheduled || readOnly) && (
+      {scheduled && (
         <div className="flex-none px-[var(--gut)] pt-3">
-          {readOnly ? (
-            <Callout tone="neutral" title="Created through the API" actions={<Button size="sm" onClick={() => void duplicate()}>Duplicate</Button>}>Duplicate it to edit here.</Callout>
-          ) : (
-            <Callout tone="neutral" actions={<Button size="sm" onClick={() => void unschedule()}>Unschedule</Button>}>
-              Scheduled for <Num className="text-fg">{b.scheduled_at ? `${fmtWall(new Date(b.scheduled_at), tz)} ${tzAbbr(tz)}` : "—"}</Num>. Edits save immediately and keep the schedule.
-            </Callout>
-          )}
+          <Callout tone="neutral" actions={<Button size="sm" onClick={() => void unschedule()}>Unschedule</Button>}>
+            Scheduled for <Num className="text-fg">{b.scheduled_at ? `${fmtWall(new Date(b.scheduled_at), tz)} ${tzAbbr(tz)}` : "—"}</Num>. Edits save immediately and keep the schedule.
+          </Callout>
         </div>
       )}
 
@@ -817,7 +830,7 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
           </div>
           <div className="flex-1 min-h-0 grid min-[1200px]:grid-cols-[minmax(440px,5fr)_7fr]">
             <div ref={leftScroll} className={`min-h-0 overflow-y-auto overflow-x-hidden thin-scroll px-[var(--gut)] ${narrowTab === "edit" ? "" : "hidden"} min-[1200px]:block`}>
-              <fieldset disabled={readOnly} className="min-w-0 border-0 p-0 m-0">{sendStep}</fieldset>
+              {sendStep}
             </div>
             <div className={`min-h-0 overflow-y-auto overflow-x-hidden thin-scroll px-[var(--gut)] pt-6 pb-16 min-[1200px]:border-l border-line ${narrowTab === "preview" ? "" : "hidden"} min-[1200px]:block`}>{sendPreview}</div>
           </div>
@@ -827,7 +840,7 @@ function Composer({ b, reload, domains, segments, settings, loadFail }: { b: Bro
       <ReviewDrawer
         open={review} onClose={() => setReview(false)} broadcastId={id} recap={recap} eligibleFallback={eligible ?? pickedTotal}
         firstBatch={firstBatchLine} scheduledAt={schedIso} gradual={form.mode === "gradual"}
-        beforeLaunch={flush} onAddUnsubscribe={() => { if (!readOnly) addUnsubscribe(); }}
+        beforeLaunch={saveForReview} onAddUnsubscribe={addUnsubscribe}
         onLaunched={(r) => { setEligible(r.eligible); onLaunched(); }}
         onEligible={setEligible}
       />

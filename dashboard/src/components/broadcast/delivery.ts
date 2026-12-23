@@ -161,6 +161,19 @@ export interface DeliveryForm {
   advanced: boolean;
 }
 
+/** What a broadcast PATCH sends separately: the ramp with its window, the pacing and the safety limits. */
+export type DeliveryPart = "ramp" | "pacing" | "safety";
+const RAMP_KEYS = ["plan", "presetStart", "growth", "custom", "dayGap", "window"] as const;
+
+/** Parts a form edit changes. Now ↔ Schedule only moves the start time, so it leaves the ramp and window alone. */
+export function deliveryPartsChanged(f: DeliveryForm, patch: Partial<DeliveryForm>): DeliveryPart[] {
+  const out: DeliveryPart[] = [];
+  if (RAMP_KEYS.some((k) => k in patch) || (patch.mode && (patch.mode === "gradual") !== (f.mode === "gradual"))) out.push("ramp");
+  if ("pacing" in patch) out.push("pacing");
+  if ("safety" in patch) out.push("safety");
+  return out;
+}
+
 export const SAFETY_PRESETS: Record<Exclude<SafetyPreset, "custom">, { max_bounce_rate: number; max_complaint_rate: number }> = {
   conservative: { max_bounce_rate: 0.02, max_complaint_rate: 0.0005 },
   balanced: { max_bounce_rate: 0.03, max_complaint_rate: 0.0007 },

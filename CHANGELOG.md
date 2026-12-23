@@ -11,6 +11,7 @@
 - Added a README quick start, light and dark screenshots, cost estimates, issue forms and a pull request template.
 - Added a standalone landing page with a dashboard tour, simulated API demo, pricing calculator, inbox footer and social preview.
 - Broadcasts: gradual warmup ramp, send windows, pacing, a circuit breaker, per-recipient retries and launch preflight checks.
+- Drafts created through the API can be edited, tested and sent from the dashboard; they no longer open read-only. Delivery settings from the API stay as they are until you change them in the composer.
 - Broadcasts can target several segments (`segment_ids`); a contact in more than one gets it once.
 - Safety: auto-pause on bounce and complaint thresholds, a hard stop, account and domain health levels, `HARD_SUSPEND`.
 - Domains: warmup schedules, health and per-domain tracking settings.
