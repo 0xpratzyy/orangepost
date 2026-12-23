@@ -2,21 +2,36 @@ import type { Env } from "../env";
 import { domainOf } from "./address";
 
 /**
- * Effective open/click tracking for a sender: the domain's own setting (domains.open_tracking /
- * click_tracking, set from the dashboard) when it is non-null, otherwise the global TRACK_OPENS /
- * TRACK_CLICKS default. Mirrors what GET /domains/:id reports.
+ * Open and click tracking for a sender. First match wins, separately for opens and clicks:
+ *   1. the domain's own switch (domains.open_tracking / click_tracking, set on its page), when not NULL
+ *   2. Settings > General > Tracking (settings.track_opens / track_clicks: "1" or "0")
+ *   3. the TRACK_OPENS / TRACK_CLICKS vars
  */
-export async function effectiveTracking(env: Env, from: string | null | undefined): Promise<{ opens: boolean; clicks: boolean }> {
-  const global = { opens: env.TRACK_OPENS === "true", clicks: env.TRACK_CLICKS === "true" };
-  const name = from ? domainOf(from) : "";
-  if (!name) return global;
+export interface TrackingFlags { opens: boolean; clicks: boolean }
+export interface TrackingRow { set_opens: string | null; set_clicks: string | null; dom_opens: number | null; dom_clicks: number | null }
+
+type TrackingVars = Pick<Env, "TRACK_OPENS" | "TRACK_CLICKS">;
+
+const pick = (domain: number | null | undefined, setting: string | null | undefined, envVar: string | undefined): boolean =>
+  domain != null ? domain === 1 : setting ? setting === "1" : envVar === "true";
+
+export function resolveTracking(env: TrackingVars, r?: Partial<TrackingRow> | null): TrackingFlags {
+  return { opens: pick(r?.dom_opens, r?.set_opens, env.TRACK_OPENS), clicks: pick(r?.dom_clicks, r?.set_clicks, env.TRACK_CLICKS) };
+}
+
+/** One query, because it runs for every email. A failed read falls back to the vars. */
+export async function effectiveTracking(env: Env, from: string | null | undefined): Promise<TrackingFlags> {
   try {
-    const d = await env.DB.prepare("SELECT open_tracking, click_tracking FROM domains WHERE name = ?").bind(name).first<{ open_tracking: number | null; click_tracking: number | null }>();
-    return {
-      opens: d?.open_tracking == null ? global.opens : d.open_tracking === 1,
-      clicks: d?.click_tracking == null ? global.clicks : d.click_tracking === 1,
-    };
+    const row = await env.DB.prepare(
+      `SELECT (SELECT value FROM settings WHERE key = 'track_opens') AS set_opens,
+              (SELECT value FROM settings WHERE key = 'track_clicks') AS set_clicks,
+              (SELECT open_tracking FROM domains WHERE name = ?1) AS dom_opens,
+              (SELECT click_tracking FROM domains WHERE name = ?1) AS dom_clicks`,
+    )
+      .bind(from ? domainOf(from) : "")
+      .first<TrackingRow>();
+    return resolveTracking(env, row);
   } catch {
-    return global;
+    return resolveTracking(env);
   }
 }

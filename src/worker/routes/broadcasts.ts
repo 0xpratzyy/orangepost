@@ -30,6 +30,7 @@ import { getPublicUrl } from "../lib/public-url";
 import { MAX_DAY_GAP_HOURS, projectRamp, validateRampConfig } from "../lib/ramp";
 import { resolveSafety } from "../lib/safety";
 import { parseSchedule } from "../lib/schema";
+import { effectiveTracking } from "../lib/tracking-flags";
 import { json, now } from "../lib/util";
 import { broadcastDefaults, loadSettings, type BroadcastDefaults } from "./settings";
 
@@ -382,7 +383,12 @@ broadcasts.post("/ramp-preview", async (c) => {
   return c.json(projectRamp(total, cfg, start, tz, caps, { dayGapHours: gap, timing }));
 });
 
-broadcasts.get("/:id", async (c) => c.json(serializeBroadcast(await requireBroadcast(c.env, c.req.param("id")))));
+broadcasts.get("/:id", async (c) => {
+  const b = await requireBroadcast(c.env, c.req.param("id"));
+  const view = serializeBroadcast(b);
+  // [ext] Whether mail from this sender is tracked right now, so the dashboard can tell "off" from "no opens".
+  return c.json({ ...view, outbox: { ...view.outbox, tracking: await effectiveTracking(c.env, b.from_addr) } });
+});
 
 // ---------------------------------------------------------------- patch / delete
 

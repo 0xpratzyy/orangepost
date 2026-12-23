@@ -120,7 +120,7 @@ export interface Domain {
 }
 export interface DomainV2 { id: string; object: "domain"; name: string; status: "verified" | "pending" | "not_started" | "failed"; created_at: string; region: string; outbox: DomainOutbox }
 export interface DnsRecord { record: "SPF" | "DKIM" | "DMARC" | "MX"; name: string; type: string; ttl: string | number; status: "verified" | "pending" | "failed" | "not_started"; value: string; priority?: number }
-export interface DomainDetail extends DomainV2 { records: DnsRecord[]; open_tracking: boolean; click_tracking: boolean; transactional_policy?: string | null }
+export interface DomainDetail extends DomainV2 { records: DnsRecord[]; open_tracking: boolean; click_tracking: boolean; tracking_override?: { opens: boolean; clicks: boolean }; transactional_policy?: string | null }
 export interface DomainWarmup {
   domain_id: string; day: number; cap_today: number | null; sent_today: number;
   start_cap: number; growth: number; max_cap: number; gate_on_health: boolean;
@@ -194,6 +194,8 @@ export interface BroadcastOutbox {
   template_id?: string | null;
   /** Visual editor document (EmailDoc JSON) behind html; null when html is hand-written. Absent in list items. */
   editor_json?: unknown | null;
+  /** Whether mail from this sender is tracked right now. Absent in list items. */
+  tracking?: { opens: boolean; clicks: boolean };
 }
 export interface Broadcast {
   id: string; object: "broadcast"; name: string;
@@ -364,10 +366,13 @@ export interface Settings {
   onboarded_at: string | null;
   /** Daily digest email to the alert address. Default off. */
   digest_enabled?: boolean;
+  /** Default open and click tracking; a domain can override either. */
+  tracking?: { opens: boolean; clicks: boolean };
 }
 /** null resets a default to the built-in value. warmup_schedule also accepts text ("50, 100, 150, rest"). */
 export type SettingsPatch = Partial<{
   postal_address: string | null; admin_email: string | null; sender_name: string | null; require_postal_address: boolean | null; digest_enabled: boolean | null;
+  tracking: { opens?: boolean | null; clicks?: boolean | null };
   /** api_token saves and verifies it (null disconnects); account_id picks one when the token sees several; verify re-checks. */
   cloudflare: { api_token?: string | null; account_id?: string; verify?: boolean };
   /** true stamps onboarded_at now; false or null clears it (shows the welcome flow again). */
@@ -594,7 +599,7 @@ export const domainsApi = {
   onboard: (name: string, step: OnboardStepId, zone_id?: string) =>
     post<{ steps: OnboardResult[] }>("/domains/onboard", { name, step, ...(zone_id ? { zone_id } : {}) }).then((r) => r.steps[0]!),
   verify: (id: string) => post<Ref>(`/domains/${enc(id)}/verify`),
-  update: (id: string, body: { open_tracking?: boolean; click_tracking?: boolean; transactional_policy?: string }) => patch<Ref>(`/domains/${enc(id)}`, body),
+  update: (id: string, body: { open_tracking?: boolean | null; click_tracking?: boolean | null; transactional_policy?: string }) => patch<Ref>(`/domains/${enc(id)}`, body),
   remove: (id: string) => del<Deleted>(`/domains/${enc(id)}`),
   warmupPath: (id: string) => `/domains/${enc(id)}/warmup`,
   warmup: (id: string) => get<DomainWarmup>(domainsApi.warmupPath(id)),

@@ -12,6 +12,8 @@
 - Added a standalone landing page with a dashboard tour, simulated API demo, pricing calculator, inbox footer and social preview.
 - Broadcasts: gradual warmup ramp, send windows, pacing, a circuit breaker, per-recipient retries and launch preflight checks.
 - Drafts created through the API can be edited, tested and sent from the dashboard; they no longer open read-only. Delivery settings from the API stay as they are until you change them in the composer.
+- Open and click tracking have switches in Settings, General (`tracking` on `GET` and `PATCH /settings`). A domain follows them unless it has its own switch, which can now be cleared again.
+- Broadcast page: larger progress with the ramp days marked on the bar, one day-by-day table instead of a chart and a table, activity newest first, and "Off" instead of 0% for opens and clicks that aren't tracked.
 - Broadcasts can target several segments (`segment_ids`); a contact in more than one gets it once.
 - Safety: auto-pause on bounce and complaint thresholds, a hard stop, account and domain health levels, `HARD_SUSPEND`.
 - Domains: warmup schedules, health and per-domain tracking settings.

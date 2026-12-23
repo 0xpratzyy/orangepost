@@ -192,7 +192,7 @@ These examples include the [Workers Paid](https://developers.cloudflare.com/work
 - Scheduled sends (`scheduled_at` as ISO 8601 or `"in 10 minutes"`), reschedule with `PATCH`, cancel with `POST /emails/:id/cancel`.
 - Attachments as base64 `content` or a remote `path`. Remote URLs must be https and public (private, loopback and link-local hosts are refused, redirects are re-checked, 10 s timeout). Limits: 25 MB per fetched file, 40 MB per email after base64. Inline images via `content_id`. Not supported in batch.
 - `tags` and custom `headers`, `cc`, `bcc`, one `reply_to`, `template` with variables.
-- Open and click tracking, optional (`TRACK_OPENS`, `TRACK_CLICKS`, or per domain).
+- Open and click tracking, optional and off by default: switches in Settings, with a per-domain override.
 - Delivery events from Cloudflare update status: delivered, delayed, bounced, complained, failed, suppressed.
 
 **Webhooks**
@@ -409,8 +409,8 @@ Set variables in `wrangler.jsonc` under `vars` (or `.dev.vars` locally). `ADMIN_
 | `ADMIN_TOKEN` | none, required | Dashboard sign-in and a full-access API token. 32 characters minimum. |
 | `UNSUB_SECRET` | generated once, stored in D1 | Signs unsubscribe links. Never rotate it, or old links stop working. |
 | `PUBLIC_URL` | empty, learned from the first request | https URL of the Worker, used in tracking, unsubscribe and image links. Broadcasts will not launch without a usable one. |
-| `TRACK_OPENS` | `false` | Add an open-tracking pixel to HTML emails. |
-| `TRACK_CLICKS` | `false` | Rewrite links through signed `/t/c/` redirects. |
+| `TRACK_OPENS` | `false` | Add an open-tracking pixel to HTML emails. Settings, Tracking overrides it, and a domain's own switch overrides both. |
+| `TRACK_CLICKS` | `false` | Rewrite links through signed `/t/c/` redirects. Overridden the same way. |
 | `ADMIN_EMAIL` | empty | Where pause alerts and the digest go. The Settings value overrides it. |
 | `UNSUBSCRIBE_MAILTO` | empty | Optional second `List-Unsubscribe` value. Set it only if you read that mailbox. |
 | `HARD_SUSPEND` | `false` | `true` makes a Suspended health level block transactional mail too. |

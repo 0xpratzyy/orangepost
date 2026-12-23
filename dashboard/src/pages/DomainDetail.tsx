@@ -405,19 +405,24 @@ export function DomainDetail({ id }: { id: string; name?: string }) {
   });
   /* Per-domain tracking: optimistic, rolled back if the PATCH fails. */
   const [trackBusy, setTrackBusy] = useState<null | "open_tracking" | "click_tracking">(null);
-  const setTracking = async (key: "open_tracking" | "click_tracking", on: boolean) => {
+  /** `null` drops the domain's own switch, so it follows Settings again. */
+  const setTracking = async (key: "open_tracking" | "click_tracking", on: boolean | null) => {
     if (!d || trackBusy) return;
     setTrackBusy(key);
-    detail.mutate((x) => (x ? { ...x, [key]: on } : x));
+    const prev = d[key];
+    if (on !== null) detail.mutate((x) => (x ? { ...x, [key]: on } : x));
     try {
       await domainsApi.update(domainId, { [key]: on });
-      toast.success(key === "open_tracking" ? `Open tracking ${on ? "on" : "off"}` : `Click tracking ${on ? "on" : "off"}`);
+      toast.success(`${key === "open_tracking" ? "Open" : "Click"} tracking ${on === null ? "follows Settings" : on ? "on" : "off"}`);
       detail.reload();
     } catch (e) {
-      detail.mutate((x) => (x ? { ...x, [key]: !on } : x));
+      detail.mutate((x) => (x ? { ...x, [key]: prev } : x));
       toast.error("Couldn't save tracking", { body: (e as Error).message });
     } finally { setTrackBusy(null); }
   };
+  const trackingNote = (kind: "opens" | "clicks", key: "open_tracking" | "click_tracking") => d?.tracking_override?.[kind]
+    ? <>Set for this domain only. <button type="button" className="link" disabled={trackBusy !== null} onClick={() => void setTracking(key, null)}>Follow Settings</button></>
+    : <>Follows <a href="#/settings" className="link">Settings</a> until you change it here.</>;
   const remove = useAction(() => domainsApi.remove(domainId), { success: "Domain removed from Orangepost", onSuccess: () => navigate("/domains") });
   const { copy } = useCopy();
 
@@ -621,10 +626,10 @@ export function DomainDetail({ id }: { id: string; name?: string }) {
         </div>
         <h3 className="eyebrow mt-8 mb-2">Advanced</h3>
         <div className="divide-y divide-line border-t border-line">
-          <SettingRow title="Open tracking" description={<>Adds a tracking pixel to mail sent from this domain. This overrides the global default (<span className="mono text-fg-2">TRACK_OPENS</span>).</>}>
+          <SettingRow title="Open tracking" description={<>Adds a tracking pixel to mail sent from this domain. {trackingNote("opens", "open_tracking")}</>}>
             <div className="flex items-center gap-3 md:justify-end"><span className="text-[12px] text-faint">{d?.open_tracking ? "On" : "Off"}</span><Toggle checked={!!d?.open_tracking} onChange={(v) => void setTracking("open_tracking", v)} label="Open tracking" disabled={!d || trackBusy !== null} /></div>
           </SettingRow>
-          <SettingRow title="Click tracking" description={<>Rewrites links through <span className="mono text-fg-2">/t</span> for mail sent from this domain. This overrides the global default (<span className="mono text-fg-2">TRACK_CLICKS</span>).</>}>
+          <SettingRow title="Click tracking" description={<>Rewrites links through <span className="mono text-fg-2">/t</span> for mail sent from this domain. {trackingNote("clicks", "click_tracking")}</>}>
             <div className="flex items-center gap-3 md:justify-end"><span className="text-[12px] text-faint">{d?.click_tracking ? "On" : "Off"}</span><Toggle checked={!!d?.click_tracking} onChange={(v) => void setTracking("click_tracking", v)} label="Click tracking" disabled={!d || trackBusy !== null} /></div>
           </SettingRow>
         </div>

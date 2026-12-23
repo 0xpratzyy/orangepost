@@ -223,12 +223,12 @@ function Detail({ b, reload, poll }: { b: Broadcast; reload: () => void; poll: n
       {state !== "scheduled" && <ProgressBlock b={b} ramp={ramp.data} completedAt={lastOf("completed")?.created_at ?? b.sent_at} />}
 
       {/* stats */}
-      <div className="mt-8"><BroadcastStats b={b} ramp={ramp.data} empty={state === "scheduled"} /></div>
+      <div className="mt-9"><BroadcastStats b={b} empty={state === "scheduled"} /></div>
 
       {/* ramp + activity */}
-      <div className="pad mt-8 grid gap-8 lg:grid-cols-[minmax(0,8fr)_minmax(0,4fr)]">
+      <div className="pad mt-10 grid gap-x-12 gap-y-8 lg:grid-cols-[minmax(0,8fr)_minmax(0,4fr)]">
         <section className="min-w-0">
-          <h2 className="t-h2 mb-3">Ramp</h2>
+          <h2 className="t-h2 mb-3">Day by day</h2>
           {state === "scheduled" ? (
             <p className="text-[13px] text-muted">The ramp starts when the broadcast launches.</p>
           ) : o.ramp.mode === "none" ? (
@@ -237,10 +237,8 @@ function Detail({ b, reload, poll }: { b: Broadcast; reload: () => void; poll: n
             <ErrorLine message={`Couldn't load the ramp: ${ramp.err.message}`} onRetry={ramp.reload} />
           ) : ramp.data ? (
             <>
-              <RampChart
-                projection={settleProjection(ramp.data, state)}
-                headline={TERMINAL.has(state) ? <><Num className="text-fg">{c.sent.toLocaleString("en-US")}</Num> of <Num className="text-fg">{c.total.toLocaleString("en-US")}</Num> sent before {state === "aborted" ? "it expired" : "cancel"}</> : undefined}
-              />
+              {TERMINAL.has(state) && <p className="text-[13px] text-fg-2 mb-3"><Num className="text-fg">{c.sent.toLocaleString("en-US")}</Num> of <Num className="text-fg">{c.total.toLocaleString("en-US")}</Num> sent before {state === "aborted" ? "it expired" : "cancel"}</p>}
+              {ramp.data.days.length > BAR_DAYS && <div className="mb-6"><RampChart projection={settleProjection(ramp.data, state)} headline={false} /></div>}
               <RampTable days={ramp.data.days} terminal={TERMINAL.has(state)} />
             </>
           ) : null}
@@ -257,7 +255,7 @@ function Detail({ b, reload, poll }: { b: Broadcast; reload: () => void; poll: n
       </div>
       <div className="mt-4">
         {tab === "recipients" && <Recipients b={b} type={(rtype as RecipientType) || "sent"} setType={(t) => setRtype(t)} segments={segments.data?.data ?? []} />}
-        {tab === "links" && <Links id={b.id} />}
+        {tab === "links" && <Links id={b.id} tracked={b.outbox.tracking?.clicks !== false} />}
         {tab === "content" && <ContentTab b={b} onDuplicate={() => void duplicate.run()} duplicating={duplicate.busy} />}
         {tab === "settings" && <div className="pad"><MetaGrid items={settingsItems(b, segName, topics.data?.data.find((t) => t.id === b.topic_id)?.name, firstBounceUsed(evList))} /></div>}
       </div>
@@ -274,65 +272,94 @@ function Detail({ b, reload, poll }: { b: Broadcast; reload: () => void; poll: n
 
 /* ---------- progress ---------- */
 
+/** One labelled fact beside the big number. */
+function Fact({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <dt className="text-[12px] text-muted">{label}</dt>
+      <dd className="mt-[2px] text-[13px] text-fg whitespace-nowrap">{children}</dd>
+    </div>
+  );
+}
+
+/** Day boundaries are drawn on the bar up to this many ramp days; past it they'd be noise. */
+const MARKED_DAYS = 8;
+
 function ProgressBlock({ b, ramp, completedAt }: { b: Broadcast; ramp?: RampProjection; completedAt?: string | null }) {
   const o = b.outbox;
   const c = o.counts;
   const tz = o.window?.tz;
-  if (o.state === "completed") {
-    return (
-      <div className="pad mt-2">
-        <p className="text-[13px] text-fg-2">
-          Sent to <Num className="text-fg">{c.sent.toLocaleString("en-US")}</Num> of <Num className="text-fg">{c.total.toLocaleString("en-US")}</Num>
-          {" · "}<Num>{c.skipped.toLocaleString("en-US")}</Num> skipped{completedAt ? <> · finished <Num>{dayTime(completedAt, tz)}</Num></> : null}
-        </p>
-      </div>
-    );
-  }
   const total = Math.max(1, c.total);
   const awaiting = Math.max(0, c.sent - c.delivered - c.bounced - c.failed);
+  const left = Math.max(0, c.total - c.sent - c.skipped);
   const segs = [
     { n: c.delivered, color: "var(--accent)", label: "delivered" },
-    { n: awaiting, color: "color-mix(in oklab, var(--st-sent) 40%, transparent)", label: "sent, awaiting events" },
+    { n: awaiting, color: "color-mix(in oklab, var(--accent) 38%, transparent)", label: "waiting for delivery" },
     { n: c.bounced + c.failed, color: "var(--danger)", label: "bounced or failed" },
     { n: c.skipped, color: "var(--faint)", label: "skipped" },
   ];
+  const live = o.state === "running" || o.state === "paused";
   const today = ramp?.days.find((d) => d.status === "today" || d.status === "paused");
   const facts: ReactNode[] = [];
-  if (o.ramp.mode !== "none") facts.push(<>day <Num>{o.ramp.day}</Num>{o.ramp.days_total ? <> of <Num>{o.ramp.days_total}</Num></> : null}</>);
-  if (today) facts.push(<>batch <Num>{(today.sent ?? 0).toLocaleString("en-US")}</Num> / <Num>{today.planned.toLocaleString("en-US")}</Num></>);
-  else if (o.cap_today != null) facts.push(<>today <Num>{o.sent_today.toLocaleString("en-US")}</Num> / <Num>{o.cap_today.toLocaleString("en-US")}</Num></>);
+  if (live && today) {
+    facts.push(<Fact key="today" label={o.ramp.mode !== "none" ? `Today, day ${o.ramp.day}${o.ramp.days_total ? ` of ${o.ramp.days_total}` : ""}` : "Today"}><Num>{(today.sent ?? 0).toLocaleString("en-US")}</Num> <span className="text-muted">of <Num>{today.planned.toLocaleString("en-US")}</Num></span></Fact>);
+  } else if (live && o.cap_today != null) {
+    facts.push(<Fact key="today" label="Today"><Num>{o.sent_today.toLocaleString("en-US")}</Num> <span className="text-muted">of <Num>{o.cap_today.toLocaleString("en-US")}</Num></span></Fact>);
+  }
   if (o.state === "running" && o.next_batch_at) {
     const n = new Date(o.next_batch_at);
     const sameDay = n.toDateString() === new Date().toDateString();
     const batchDone = today && (today.sent ?? 0) >= today.planned;
-    facts.push(batchDone
-      ? <>day <Num>{o.ramp.day + 1}</Num> starts <Num>{sameDay ? fmtClock(n, tz) : fmtWall(n, tz ?? "UTC")}</Num> <Countdown at={o.next_batch_at} prefix="(in " suffix=")" /></>
-      : <>next send <Num>{sameDay ? fmtClock(n, tz) : fmtWall(n, tz ?? "UTC")}</Num> <Countdown at={o.next_batch_at} prefix="(in " suffix=")" /></>);
+    facts.push(
+      <Fact key="next" label={batchDone ? `Day ${o.ramp.day + 1} starts` : "Next send"}>
+        <Num>{sameDay ? fmtClock(n, tz) : fmtWall(n, tz ?? "UTC")}</Num> <span className="text-muted"><Countdown at={o.next_batch_at} /></span>
+      </Fact>,
+    );
   }
-  facts.push(<>pacing <Num>{o.pacing_seconds}s</Num></>);
-  if (o.window) facts.push(<>window <Num>{o.window.start}-{o.window.end}</Num> {tzAbbr(o.window.tz)}</>);
+  if (live && ramp?.reached_all_on) facts.push(<Fact key="all" label="Everyone reached by"><Num>{new Date(`${ramp.reached_all_on.slice(0, 10)}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" })}</Num></Fact>);
+  if (live) facts.push(<Fact key="pace" label="Pace"><Num>1</Num> every <Num>{o.pacing_seconds}s</Num></Fact>);
+  if (live && o.window) facts.push(<Fact key="window" label="Send window"><Num>{o.window.start}–{o.window.end}</Num> <span className="text-muted">{tzAbbr(o.window.tz)}</span></Fact>);
+  if (o.state === "completed" && completedAt) facts.push(<Fact key="done" label="Finished"><Num>{dayTime(completedAt, tz)}</Num></Fact>);
+
+  const days = ramp?.days ?? [];
+  let sum = 0;
+  const marks = live && days.length > 1 && days.length <= MARKED_DAYS ? days.map((d) => { const from = sum; sum += d.planned; return { day: d.day, from: from / total, w: d.planned / total, on: d.status === "today" || d.status === "paused" }; }) : [];
 
   return (
-    <div className="pad mt-2">
-      <div className="flex items-baseline gap-2">
-        <span className="metric">{c.sent.toLocaleString("en-US")}</span>
-        <span className="mono text-[13px] text-muted">/ {c.total.toLocaleString("en-US")} sent</span>
+    <div className="pad mt-5">
+      <div className="flex flex-wrap items-end justify-between gap-x-10 gap-y-5">
+        <div className="flex items-baseline gap-[10px]">
+          <span className="metric-hero">{c.sent.toLocaleString("en-US")}</span>
+          <span className="mono text-[15px] text-muted">/ {c.total.toLocaleString("en-US")} sent</span>
+        </div>
+        {facts.length > 0 && <dl className="grid grid-cols-2 w-full gap-x-8 gap-y-3 sm:flex sm:flex-wrap sm:w-auto">{facts}</dl>}
       </div>
-      <div className="mt-3 flex h-[6px] rounded-full overflow-hidden" style={{ background: "var(--line)" }} role="img" aria-label={segs.map((s) => `${s.n} ${s.label}`).join(", ")}>
-        {segs.map((s, i) => s.n > 0 && (
-          <i key={i} title={`${s.n.toLocaleString("en-US")} ${s.label}`} className="block h-full" style={{ width: `${(s.n / total) * 100}%`, background: s.color, transition: "width var(--t-slow) var(--ease)" }} />
+      <div className="relative mt-5">
+        <div className="flex h-[10px] rounded-full overflow-hidden" style={{ background: "var(--line)" }} role="img" aria-label={segs.map((s) => `${s.n} ${s.label}`).join(", ")}>
+          {segs.map((s, i) => s.n > 0 && (
+            <i key={i} title={`${s.n.toLocaleString("en-US")} ${s.label}`} className="block h-full" style={{ width: `${(s.n / total) * 100}%`, minWidth: 2, background: s.color, transition: "width var(--t-slow) var(--ease)" }} />
+          ))}
+        </div>
+        {marks.slice(1).map((m) => <i key={m.day} aria-hidden className="absolute top-0 h-[10px] w-[3px] -ml-[1.5px]" style={{ left: `${Math.min(1, m.from) * 100}%`, background: "var(--bg)" }} />)}
+      </div>
+      {marks.length > 0 && (
+        <div className="relative h-[16px] mt-[6px]" aria-hidden>
+          {marks.map((m) => m.w >= 0.05 && <span key={m.day} className={`absolute text-[11.5px] whitespace-nowrap ${m.on ? "text-fg" : "text-faint"}`} style={{ left: `${m.from * 100}%`, paddingLeft: m.from ? 3 : 0 }}>Day <span className="mono">{m.day}</span></span>)}
+        </div>
+      )}
+      <ul className="mt-3 flex flex-wrap items-center gap-x-5 gap-y-1 text-[12.5px] text-muted">
+        {segs.map((s) => s.n > 0 && (
+          <li key={s.label} className="inline-flex items-center gap-[6px]"><i aria-hidden className="w-[8px] h-[8px] rounded-full flex-none" style={{ background: s.color }} /><Num className="text-fg-2">{s.n.toLocaleString("en-US")}</Num> {s.label}</li>
         ))}
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-[12px] text-muted">
-        {facts.map((f, i) => <span key={i} className="inline-flex items-center gap-2">{i > 0 && <span className="text-faint" aria-hidden>·</span>}{f}</span>)}
-      </div>
+        {live && left > 0 && <li className="inline-flex items-center gap-[6px]"><i aria-hidden className="w-[8px] h-[8px] rounded-full flex-none" style={{ background: "var(--line-strong)" }} /><Num className="text-fg-2">{left.toLocaleString("en-US")}</Num> to go</li>}
+      </ul>
     </div>
   );
 }
 
 /* ---------- stats ---------- */
 
-function BroadcastStats({ b, ramp, empty }: { b: Broadcast; ramp?: RampProjection; empty: boolean }) {
+function BroadcastStats({ b, empty }: { b: Broadcast; empty: boolean }) {
   const o = b.outbox;
   const c = o.counts;
   const s = o.safety;
@@ -340,19 +367,20 @@ function BroadcastStats({ b, ramp, empty }: { b: Broadcast; ramp?: RampProjectio
     return <StatStrip items={["Delivered", "Bounce rate", "Complaint rate", "Human opens", "Clicks"].map((label) => ({ label, value: <span className="text-ghost">—</span>, caption: "not launched" }))} />;
   }
   const settled = o.rates.settled;
+  const ofDelivered = <>of <Num>{c.delivered.toLocaleString("en-US")}</Num> delivered</>;
   const bounceCaption = c.sent > 0 && settled === 0 ? "awaiting events"
-    : settled < s.min_sample ? <><Num>{settled}</Num> of <Num>{s.min_sample}</Num> needed</> : null;
+    : settled < s.min_sample ? <><Num>{settled}</Num> of <Num>{s.min_sample}</Num> needed</> : <>of <Num>{settled.toLocaleString("en-US")}</Num> settled</>;
   const complaintCaption = c.sent > 0 && c.delivered === 0 ? "awaiting events"
-    : c.delivered < s.min_sample ? <><Num>{c.delivered}</Num> of <Num>{s.min_sample}</Num> needed</> : null;
-  const bars = (ramp?.days ?? []).filter((d) => d.sent != null).map((d) => d.delivered ?? 0);
+    : c.delivered < s.min_sample ? <><Num>{c.delivered}</Num> of <Num>{s.min_sample}</Num> needed</> : ofDelivered;
+  const unsubs = c.unsubscribed > 0 ? <><Num>{c.unsubscribed}</Num> unsubscribed</> : null;
+  const untracked = { value: <span className="font-sans tracking-normal">Off</span>, muted: true, caption: <a href="#/settings" className="link-muted">Tracking settings</a> };
   const items: StatItem[] = [
     {
       key: "delivered", label: "Delivered", info: "delivered ÷ sent",
       value: rate(c.delivered, c.sent), count: c.delivered.toLocaleString("en-US"),
       ...(c.sent > 0 && c.delivered === 0 && c.bounced === 0 ? { value: "—" } : {}),
-      caption: c.sent > 0 && c.delivered === 0 ? "awaiting events" : <><Num>{c.sent.toLocaleString("en-US")}</Num> sent</>,
+      caption: c.sent > 0 && c.delivered === 0 ? "awaiting events" : <>of <Num>{c.sent.toLocaleString("en-US")}</Num> sent</>,
       muted: c.sent === 0,
-      ...(bars.length > 1 ? { bars, barLabels: (ramp?.days ?? []).filter((d) => d.sent != null).map((d) => `D${d.day}`), barColor: "var(--accent)" } : {}),
     },
     {
       key: "bounce", label: "Bounce rate", info: "hard bounces ÷ (delivered + hard bounces). Soft bounces never pause.",
@@ -367,30 +395,53 @@ function BroadcastStats({ b, ramp, empty }: { b: Broadcast; ramp?: RampProjectio
       count: c.complained.toLocaleString("en-US"), muted: c.delivered < s.min_sample, caption: complaintCaption,
       threshold: { value: o.rates.complaint ?? (c.delivered > 0 ? c.complained / c.delivered : null), limit: s.max_complaint_rate },
     },
-    { key: "opens", label: "Human opens", info: "unique human opens ÷ delivered", value: rate(c.opened, c.delivered), count: c.opened.toLocaleString("en-US"), muted: c.delivered === 0 },
-    { key: "clicks", label: "Clicks", info: "unique clicks ÷ delivered", value: rate(c.clicked, c.delivered), count: c.clicked.toLocaleString("en-US"), muted: c.delivered === 0, caption: c.unsubscribed > 0 ? <><Num>{c.unsubscribed}</Num> unsubscribed</> : null },
+    // Nothing recorded and tracking off is "not measured", never 0%.
+    o.tracking && !o.tracking.opens && c.opened === 0 ? { key: "opens", label: "Human opens", ...untracked } :
+    { key: "opens", label: "Human opens", info: "unique human opens ÷ delivered", value: rate(c.opened, c.delivered), count: c.opened.toLocaleString("en-US"), muted: c.delivered === 0, caption: ofDelivered },
+    o.tracking && !o.tracking.clicks && c.clicked === 0 ? { key: "clicks", label: "Clicks", ...untracked, caption: <>{untracked.caption}{unsubs && <> · {unsubs}</>}</> } :
+    { key: "clicks", label: "Clicks", info: "unique clicks ÷ delivered", value: rate(c.clicked, c.delivered), count: c.clicked.toLocaleString("en-US"), muted: c.delivered === 0, caption: unsubs ?? ofDelivered },
   ];
   return <StatStrip items={items} />;
 }
 
-/* ---------- ramp table ---------- */
+/* ---------- ramp days ---------- */
 
+/** Past this many days a curve reads better than rows of bars, so the chart comes back above the table. */
+const BAR_DAYS = 14;
+
+/** One row per ramp day. The bar's length is that day's cap, its fill what went out. */
 function RampTable({ days, terminal }: { days: RampDay[]; terminal?: boolean }) {
+  const max = Math.max(1, ...days.map((d) => Math.max(d.planned, d.sent ?? 0)));
+  const isNow = (d: RampDay) => !terminal && (d.status === "today" || d.status === "paused");
   const result = (d: RampDay) => d.status === "done" ? <span className="text-ok">Passed</span>
     : terminal ? <span className="text-faint">Skipped</span>
     : d.status === "paused" ? <span className="text-warn">Paused</span>
     : d.status === "today" ? <span className="text-fg">Running</span> : <span className="text-faint">Planned</span>;
   const cols: Col<RampDay>[] = [
-    { id: "day", head: "Day", w: "56px", mono: true, cell: (d) => `D${d.day}` },
-    { id: "date", head: "Date", w: "minmax(64px, 1fr)", mono: true, hideBelow: "md", cell: (d) => day(d.date + "T12:00:00Z") },
-    { id: "cap", head: "Cap", w: "minmax(56px, 1fr)", right: true, mono: true, cell: (d) => d.planned.toLocaleString("en-US") },
-    { id: "sent", head: "Sent", w: "minmax(56px, 1fr)", right: true, mono: true, cell: (d) => (d.sent != null ? d.sent.toLocaleString("en-US") : <Empty />) },
-    { id: "delivered", head: "Delivered", w: "minmax(64px, 1fr)", right: true, mono: true, hideBelow: "md", cell: (d) => (d.delivered != null ? d.delivered.toLocaleString("en-US") : <Empty />) },
-    { id: "bounced", head: "Bounced", w: "minmax(60px, 1fr)", right: true, mono: true, cell: (d) => (d.bounced != null ? <span className={d.bounced ? "text-danger" : ""}>{d.bounced.toLocaleString("en-US")}</span> : <Empty />) },
-    { id: "complained", head: "Complaints", w: "minmax(72px, 1fr)", right: true, mono: true, hideBelow: "lg", cell: (d) => (d.complained != null ? <span className={d.complained ? "text-danger" : ""}>{d.complained}</span> : <Empty />) },
-    { id: "result", head: "Result", w: "76px", right: true, cell: (d) => <span className="text-[12px]">{result(d)}</span> },
+    {
+      id: "day", head: "Day", w: "minmax(84px, 104px)",
+      cell: (d) => <span className="whitespace-nowrap"><span className={`mono inline-block min-w-[16px] ${isNow(d) || d.status === "done" ? "text-fg" : "text-muted"}`}>{d.day}</span><span className="text-[12px] text-faint ml-2">{day(d.date + "T12:00:00Z")}</span></span>,
+    },
+    ...(days.length <= BAR_DAYS ? [{
+      id: "bar", head: "", w: "minmax(72px, 4fr)",
+      cell: (d: RampDay) => {
+        const sent = d.sent ?? 0;
+        return (
+          <span className="block w-full" aria-hidden>
+            <span className="relative block h-[8px] rounded-full overflow-hidden" style={{ width: `${Math.max(3, (Math.max(d.planned, sent) / max) * 100)}%`, background: "var(--line)" }}>
+              {sent > 0 && <i className="absolute inset-y-0 left-0 rounded-full" style={{ width: `${Math.min(100, (sent / Math.max(1, d.planned)) * 100)}%`, minWidth: 4, background: d.status === "paused" ? "var(--warn)" : "var(--accent)", transition: "width var(--t-slow) var(--ease)" }} />}
+            </span>
+          </span>
+        );
+      },
+    }] : []),
+    { id: "sent", head: "Sent", w: "minmax(108px, 1fr)", right: true, mono: true, cell: (d) => <span className="whitespace-nowrap">{d.sent != null && <span className="text-fg">{d.sent.toLocaleString("en-US")}</span>}<span className="text-faint">{d.sent != null ? " / " : ""}{d.planned.toLocaleString("en-US")}</span></span> },
+    { id: "delivered", head: "Delivered", w: "minmax(72px, 1fr)", right: true, mono: true, hideBelow: "md", cell: (d) => (d.delivered != null ? d.delivered.toLocaleString("en-US") : <Empty />) },
+    { id: "bounced", head: "Bounced", w: "minmax(64px, 1fr)", right: true, mono: true, hideBelow: "md", cell: (d) => (d.bounced != null ? <span className={d.bounced ? "text-danger" : ""}>{d.bounced.toLocaleString("en-US")}</span> : <Empty />) },
+    { id: "complained", head: "Complaints", w: "minmax(76px, 1fr)", right: true, mono: true, hideBelow: "lg", cell: (d) => (d.complained != null ? <span className={d.complained ? "text-danger" : ""}>{d.complained}</span> : <Empty />) },
+    { id: "result", head: "Result", w: "68px", right: true, cell: (d) => <span className="text-[12px]">{result(d)}</span> },
   ];
-  return <DataTable<RampDay> className="!px-0 mt-6" compact noun="day" rows={days} rowKey={(d) => String(d.day)} cols={cols} sparse={false} empty={<p className="px-4 py-3 text-[13px] text-muted">No days planned.</p>} />;
+  return <DataTable<RampDay> className="!px-0" compact noun="day" rows={days} rowKey={(d) => String(d.day)} cols={cols} sparse={false} empty={<p className="px-4 py-3 text-[13px] text-muted">No days planned.</p>} />;
 }
 
 /* ---------- activity ---------- */
@@ -409,7 +460,7 @@ const EV: Record<string, { icon: PhIcon; tone: string }> = {
   created: { icon: Plus, tone: "var(--muted)" },
   test_sent: { icon: PaperPlaneTilt, tone: "var(--muted)" },
 };
-const ACTIVITY_CAP = 6;
+const ACTIVITY_CAP = 4;
 
 function eventLabel(e: BroadcastEvent): ReactNode {
   const m = e.meta ?? {};
@@ -439,19 +490,19 @@ function Activity({ events, tz }: { events: ReturnType<typeof useApi<List<Broadc
   if (events.err && !events.data) return <ErrorLine message={`Couldn't load activity: ${events.err.message}`} onRetry={events.reload} />;
   const list = events.data?.data ?? [];
   if (!list.length) return <p className="text-[13px] text-muted">No activity yet. Launch, pauses and each day's batch show up here.</p>;
-  const ordered = [...list].sort((a, b) => (a.created_at < b.created_at ? -1 : 1));
-  // Keep the newest few so the column stays level with the ramp; the rest is one click away.
-  const hidden = all ? 0 : Math.max(0, ordered.length - ACTIVITY_CAP);
-  const sorted = ordered.slice(hidden);
+  // Newest first, with a run of autosaves folded into one line. The list arrives oldest first.
+  const groups: { e: BroadcastEvent; n: number }[] = [];
+  for (const e of [...list].reverse().sort((a, b) => b.created_at.localeCompare(a.created_at))) {
+    const last = groups[groups.length - 1];
+    if (last && e.kind === "settings_changed" && last.e.kind === e.kind && last.e.actor === e.actor) last.n++;
+    else groups.push({ e, n: 1 });
+  }
+  const sorted = all ? groups : groups.slice(0, ACTIVITY_CAP);
+  const hidden = groups.length - sorted.length;
   return (
     <>
-    {hidden > 0 && (
-      <button type="button" className="mb-3 text-[12px] text-muted hover:text-fg transition-colors" onClick={() => setAll(true)}>
-        Show <Num>{hidden}</Num> earlier {hidden === 1 ? "event" : "events"}
-      </button>
-    )}
     <ol className="relative">
-      {sorted.map((e, i) => {
+      {sorted.map(({ e, n }, i) => {
         const def = EV[e.kind] ?? { icon: Flag, tone: "var(--muted)" };
         const I = def.icon;
         const color = e.kind === "paused" && e.meta?.kind && e.meta.kind !== "manual" ? "var(--danger)" : def.tone;
@@ -460,13 +511,18 @@ function Activity({ events, tz }: { events: ReturnType<typeof useApi<List<Broadc
             {i < sorted.length - 1 && <span aria-hidden className="absolute left-[6.5px] top-[18px] bottom-0 w-px" style={{ background: "var(--line)" }} />}
             <span className="relative mt-[2px] flex-none grid place-items-center w-[14px] h-[14px]" style={{ color }}><I size={14} weight="bold" /></span>
             <div className="min-w-0 flex-1">
-              <div className="text-[13px] text-fg-2 leading-[18px] break-words">{eventLabel(e)}</div>
+              <div className="text-[13px] text-fg-2 leading-[18px] break-words">{eventLabel(e)}{n > 1 && <span className="text-muted"> <Num>{n}</Num> times</span>}</div>
               <div className="mono text-[11.5px] text-faint mt-[2px]" title={new Date(e.created_at).toISOString()}>{dayTime(e.created_at, tz)}</div>
             </div>
           </li>
         );
       })}
     </ol>
+    {hidden > 0 && (
+      <button type="button" className="mt-4 text-[12px] text-muted hover:text-fg transition-colors" onClick={() => setAll(true)}>
+        Show <Num>{hidden}</Num> earlier {hidden === 1 ? "event" : "events"}
+      </button>
+    )}
     </>
   );
 }
@@ -495,6 +551,11 @@ function Recipients({ b, type, setType, segments }: { b: Broadcast; type: Recipi
   const [segFor, setSegFor] = useState<BroadcastRecipient[] | null>(null);
   const suppress = useAction((emails: string[]) => suppressionsApi.addBatch(emails), { success: (r) => <>Suppressed <Num>{r.data?.length ?? 0}</Num></>, onSuccess: () => setSelected(new Set()) });
   const rows = list.data?.data;
+  // Columns and filters that can only ever be empty stay out: opens and clicks while untracked, bounce types without a bounce.
+  const counts = b.outbox.counts;
+  const showOpens = b.outbox.tracking?.opens !== false || counts.opened > 0;
+  const showClicks = b.outbox.tracking?.clicks !== false || counts.clicked > 0;
+  const types = RTYPES.filter((t) => t.id === type || (t.id === "opened" ? showOpens : t.id === "clicked" ? showClicks : true));
   const cols: Col<BroadcastRecipient>[] = [
     {
       id: "email", head: "Email", w: "minmax(0, 2fr)",
@@ -503,15 +564,15 @@ function Recipients({ b, type, setType, segments }: { b: Broadcast; type: Recipi
         : <span className="dt-primary truncate block">{r.email}</span>,
     },
     { id: "status", head: "Status", w: "minmax(96px, 1fr)", hideBelow: "md", cell: (r) => <StatusBadge status={r.email_status ?? r.status ?? type} /> },
-    { id: "opens", head: "Opens", w: "64px", right: true, mono: true, hideBelow: "lg", cell: (r) => (r.opens ? r.opens : r.opens === 0 ? <span className="text-faint">0</span> : <Empty />) },
-    { id: "clicks", head: "Clicks", w: "64px", right: true, mono: true, hideBelow: "lg", cell: (r) => (r.clicks ? r.clicks : r.clicks === 0 ? <span className="text-faint">0</span> : <Empty />) },
-    { id: "bounce", head: "Bounce type", w: "minmax(80px, 1fr)", hideBelow: "lg", cell: (r) => (r.bounce_type ? <span className="text-danger text-[12.5px]">{r.bounce_type}</span> : <Empty />) },
+    ...(showOpens ? [{ id: "opens", head: "Opens", w: "64px", right: true, mono: true, hideBelow: "lg" as const, cell: (r: BroadcastRecipient) => (r.opens ? r.opens : r.opens === 0 ? <span className="text-faint">0</span> : <Empty />) }] : []),
+    ...(showClicks ? [{ id: "clicks", head: "Clicks", w: "64px", right: true, mono: true, hideBelow: "lg" as const, cell: (r: BroadcastRecipient) => (r.clicks ? r.clicks : r.clicks === 0 ? <span className="text-faint">0</span> : <Empty />) }] : []),
+    ...(counts.bounced + counts.soft_bounced > 0 ? [{ id: "bounce", head: "Bounce type", w: "minmax(80px, 1fr)", hideBelow: "lg" as const, cell: (r: BroadcastRecipient) => (r.bounce_type ? <span className="text-danger text-[12.5px]">{r.bounce_type}</span> : <Empty />) }] : []),
     { id: "time", head: "Sent", w: "88px", right: true, cell: (r) => (r.sent_at ? <Time value={r.sent_at} className="text-[12px] text-faint" /> : <Empty />) },
   ];
   return (
     <div>
       <div className="pad flex flex-col gap-3">
-        <Tabs label="Recipient type" value={type} onChange={(v) => { setSelected(new Set()); setType(v as RecipientType); }} items={RTYPES.map((t) => ({ id: t.id, label: t.label, count: t.count(b.outbox.counts) }))} />
+        <Tabs label="Recipient type" value={type} onChange={(v) => { setSelected(new Set()); setType(v as RecipientType); }} items={types.map((t) => ({ id: t.id, label: t.label, count: t.count(b.outbox.counts) }))} />
         <div className="flex items-center gap-2 pb-2"><SearchInput value={q} onChange={setQ} placeholder="Search recipients…" shortcut={false} /></div>
       </div>
       <DataTable<BroadcastRecipient>
@@ -551,7 +612,7 @@ function AddToSegment({ rows, segments, onClose, onDone }: { rows: BroadcastReci
 
 function midTruncate(s: string, n = 64) { return s.length <= n ? s : `${s.slice(0, Math.ceil(n / 2) - 1)}…${s.slice(-Math.floor(n / 2) + 1)}`; }
 
-function Links({ id }: { id: string }) {
+function Links({ id, tracked }: { id: string; tracked: boolean }) {
   const q = useApi<List<ClickedLink>>(broadcastsApi.clickedLinksPath(id, { limit: 100 }));
   const rows = useMemo(() => (q.data ? [...q.data.data].sort((a, b) => b.clicks - a.clicks) : undefined), [q.data]);
   const cols: Col<ClickedLink>[] = [
@@ -562,7 +623,7 @@ function Links({ id }: { id: string }) {
   return (
     <DataTable<ClickedLink>
       noun="link" rows={rows} rowKey={(l) => l.id} cols={cols} loading={q.loading} error={q.err} errorTitle="Couldn't load clicked links" onRetry={q.reload}
-      empty={<div className="reveal px-4 py-6 text-[13px] text-muted">No clicks yet. Links get tracked when click tracking is on for the sending domain.</div>}
+      empty={<div className="reveal px-4 py-6 text-[13px] text-muted">{tracked ? "No clicks yet. Each link shows up here after its first click." : <>Click tracking is off, so clicks aren't recorded. <a href="#/settings" className="text-fg hover:text-accent transition-colors">Turn it on in Settings</a> for mail sent from then on.</>}</div>}
     />
   );
 }
@@ -629,6 +690,7 @@ function settingsItems(b: Broadcast, segName?: string, topicName?: string, bounc
     { label: "Min sample", value: <Num>{o.safety.min_sample}</Num> },
     { label: "Pause on first bounce", value: !o.safety.pause_on_bounce ? "Off" : bounceUsed ? "Used · resumed after a bounce pause" : "On · any day" },
     { label: "Pause on first complaint", value: o.safety.pause_on_complaint ? <>On · day <Num>1</Num></> : "Off" },
+    ...(o.tracking ? [{ label: "Tracking", value: o.tracking.opens && o.tracking.clicks ? "Opens and clicks" : o.tracking.opens ? "Opens only" : o.tracking.clicks ? "Clicks only" : "Off" }] : []),
     { label: "Last test", value: o.last_test_at ? <Time value={o.last_test_at} /> : "Never" },
   ];
 }

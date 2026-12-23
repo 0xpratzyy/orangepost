@@ -8,6 +8,7 @@ import { getPublicUrl } from "../lib/public-url";
 import { DEFAULT_DAY_GAP_HOURS, DEFAULT_WARMUP_SCHEDULE, MAX_DAY_GAP_HOURS, parseScheduleSpec, type ScheduleItem } from "../lib/ramp";
 import { BUILTIN_SAFETY, resolveSafety, type ResolvedSafety } from "../lib/safety";
 import { createEmail } from "../lib/send";
+import { resolveTracking, type TrackingFlags } from "../lib/tracking-flags";
 import { PREVIEW_EMAIL, signUnsubToken } from "../lib/unsubscribe";
 import { now } from "../lib/util";
 
@@ -36,6 +37,8 @@ export const SETTINGS_KEYS = [
   "require_postal_address",
   "onboarded_at",
   "digest_enabled",
+  "track_opens",
+  "track_clicks",
 ] as const;
 export type SettingsKey = (typeof SETTINGS_KEYS)[number];
 export type SettingsMap = Partial<Record<SettingsKey, string>>;
@@ -157,6 +160,11 @@ const patchSchema = z
     require_postal_address: z.union([z.boolean(), z.null()]).optional(),
     onboarded: z.union([z.boolean(), z.null()]).optional(),
     digest_enabled: z.union([z.boolean(), z.null()]).optional(),
+    // null goes back to the TRACK_OPENS / TRACK_CLICKS vars.
+    tracking: z
+      .object({ opens: z.union([z.boolean(), z.null()]).optional(), clicks: z.union([z.boolean(), z.null()]).optional() })
+      .strict()
+      .optional(),
     admin_email: clearable(z.string().trim().email("admin_email must be an email address").max(320)),
     sender_name: clearable(z.string().trim().max(100)),
     // Write-only. `api_token` null disconnects; `account_id` picks one when the token sees several; `verify` re-checks.
@@ -214,6 +222,8 @@ export interface SettingsView {
   admin_email_source: "settings" | "env" | null;
   /** Daily digest email to the admin address. Default off. */
   digest_enabled: boolean;
+  /** Default open and click tracking; a domain can override either (lib/tracking-flags.ts). */
+  tracking: TrackingFlags;
   sender_name: string | null;
   sender_name_effective: string;
   preference_page: { title: string | null; description: string | null; logo_url: string | null };
@@ -254,6 +264,7 @@ export async function settingsView(env: Env): Promise<SettingsView> {
     admin_email_effective: s.admin_email ?? envAdmin,
     admin_email_source: s.admin_email ? "settings" : envAdmin ? "env" : null,
     digest_enabled: flag(s.digest_enabled, false),
+    tracking: resolveTracking(env, { set_opens: s.track_opens, set_clicks: s.track_clicks }),
     sender_name: s.sender_name ?? null,
     sender_name_effective: await resolveSenderName(env, s),
     preference_page: { title: s.pref_title ?? null, description: s.pref_description ?? null, logo_url: s.pref_logo_url ?? null },
@@ -296,6 +307,9 @@ settingsRoute.on(["PATCH", "PUT"], "/", async (c) => {
   put("admin_email", b.admin_email);
   // false is the default, so it is stored as "no row".
   put("digest_enabled", b.digest_enabled === true ? true : b.digest_enabled === undefined ? undefined : null);
+  // Both values are stored: "off" has to win over a TRACK_* var that says "true".
+  put("track_opens", b.tracking?.opens);
+  put("track_clicks", b.tracking?.clicks);
   put("sender_name", b.sender_name);
   if (b.preference_page) {
     put("pref_title", b.preference_page.title);

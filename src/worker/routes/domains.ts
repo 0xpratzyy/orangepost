@@ -9,6 +9,7 @@ import {
 import { connectedClient } from "../lib/cloudflare-config";
 import { emitWebhook } from "../lib/events";
 import { healthLevel, type HealthLevel } from "../lib/safety";
+import { effectiveTracking } from "../lib/tracking-flags";
 import { json, now } from "../lib/util";
 
 /**
@@ -418,15 +419,17 @@ domains.post("/onboard", async (c) => {
 domains.get("/:id", async (c) => {
   await discoverDomains(c.env);
   const d = await findDomain(c.env, c.req.param("id"));
-  const [warm, usage, last] = await Promise.all([warmupMap(c.env), usageByDomain(c.env), lastSentMap(c.env)]);
+  const [warm, usage, last, tracking] = await Promise.all([warmupMap(c.env), usageByDomain(c.env), lastSentMap(c.env), effectiveTracking(c.env, `x@${d.name}`)]);
   const base = serializeDomain(d, warm.get(d.id), usage.get(d.name), last.get(d.name));
   const records = d.dns ? json<DnsRecord[]>(d.dns, []) : [];
   return c.json({
     ...base,
     records,
     dns_checked_at: d.dns_checked_at,
-    open_tracking: d.open_tracking === null ? c.env.TRACK_OPENS === "true" : !!d.open_tracking,
-    click_tracking: d.click_tracking === null ? c.env.TRACK_CLICKS === "true" : !!d.click_tracking,
+    open_tracking: tracking.opens,
+    click_tracking: tracking.clicks,
+    // [ext] true: this domain has its own switch; false: it follows Settings > Tracking.
+    tracking_override: { opens: d.open_tracking !== null, clicks: d.click_tracking !== null },
     transactional_policy: d.transactional_policy,
   });
 });

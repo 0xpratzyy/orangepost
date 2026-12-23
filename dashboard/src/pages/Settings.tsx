@@ -100,6 +100,7 @@ function Group({ title, sub, children }: { title: string; sub?: ReactNode; child
   );
 }
 
+const hostOf = (u: string) => { try { return new URL(u).host; } catch { return u; } };
 const isEmailish = (v: string) => (/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v) ? null : "Enter an email address.");
 const isHttps = (v: string) => { try { return new URL(v).protocol === "https:" ? null : "Use an https:// URL."; } catch { return "Enter a full https:// URL."; } };
 
@@ -257,6 +258,12 @@ export function Settings() {
     void saveDefault(key, { [field]: v }).then((ok) => { if (!ok) res.mutate((x) => (x ? { ...x, defaults: { ...x.defaults, [field]: prev } } : x)); });
   };
 
+  const setTracking = (key: "opens" | "clicks", v: boolean) => {
+    const put = (on: boolean) => res.mutate((x) => (x ? { ...x, tracking: { opens: false, clicks: false, ...x.tracking, [key]: on } } : x));
+    put(v);
+    void save(key, { tracking: { [key]: v } }).then((ok) => { if (!ok) put(!v); });
+  };
+
   const logo = s?.preference_page.logo_url;
   const presetLabel: Record<string, string> = { conservative: "Conservative", balanced: "Balanced", aggressive: "Aggressive" };
   const presetHint: Record<string, ReactNode> = {
@@ -326,6 +333,23 @@ export function Settings() {
                     <TextSetting multiline label="Postal address" maxLength={500} value={s.postal_address ?? ""} placeholder={"Lumen Labs, 2261 Market St #4120\nSan Francisco, CA 94114"}
                       onCommit={(v) => void save("postal", { postal_address: v || null })} />
                     <Saved s={st.postal} />
+                  </SettingRow>
+                </>
+              )}
+            </Group>
+          )}
+
+          {tab === "general" && (
+            <Group title="Tracking" sub="Optional, for every domain without its own switch. Changes apply to mail sent from now on, including the rest of a running broadcast.">
+              {!s ? <RowsSkel n={2} /> : (
+                <>
+                  <SettingRow title="Track opens" description="Adds an invisible image to each HTML email. Counts are estimates, because some mail apps load or block images on their own. Best left off while a new domain warms up.">
+                    <Toggle checked={!!s.tracking?.opens} label="Track opens" onChange={(v) => setTracking("opens", v)} />
+                    <Saved s={st.opens} />
+                  </SettingRow>
+                  <SettingRow title="Track clicks" description={<>Sends each link through your public URL first{s.public_url ? <> (<span className="mono">{hostOf(s.public_url)}</span>)</> : null}, so you can see which ones get clicked.</>}>
+                    <Toggle checked={!!s.tracking?.clicks} label="Track clicks" onChange={(v) => setTracking("clicks", v)} />
+                    <Saved s={st.clicks} />
                   </SettingRow>
                 </>
               )}
