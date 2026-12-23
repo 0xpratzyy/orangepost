@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnv, Env } from "../env";
 import { recordEvent, type EmailRow } from "../lib/events";
+import { isGoogleProxy, isMachineOpen, type OpenTiming } from "../lib/open-kind";
 import { verifyLink } from "../lib/tracking";
 import { now } from "../lib/util";
 
@@ -10,18 +11,17 @@ const GIF = Uint8Array.from(atob("R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAA
 
 const getEmail = (env: Env, id: string) => env.DB.prepare("SELECT * FROM emails WHERE id = ?").bind(id).first<EmailRow>();
 
-/** Image proxies and security scanners that fetch the pixel without a human (FEATURE_PLAN §4.6). */
-const MACHINE_UA =
-  /GoogleImageProxy|ggpht\.com|YahooMailProxy|Yahoo!? ?Slurp|Outlook-iOS-Android|Microsoft Office Protocol Discovery|BingPreview|Barracuda|Mimecast|Proofpoint|Symantec|MessageLabs|Forcepoint|Cisco ?IronPort|ZScaler|Trend ?Micro|bot\b|crawler|spider|HeadlessChrome|python-requests|curl\//i;
-/** Apple Mail Privacy Protection prefetches with a bare "Mozilla/5.0" user agent. */
-const APPLE_MPP = /^Mozilla\/5\.0$/;
-const MACHINE_WINDOW_MS = 10_000;
-
-export function isMachineOpen(ua: string | null | undefined, email: Pick<EmailRow, "sent_at" | "created_at">, at = Date.now()): boolean {
-  const agent = (ua ?? "").trim();
-  if (!agent || MACHINE_UA.test(agent) || APPLE_MPP.test(agent)) return true;
-  const sent = Date.parse(email.sent_at ?? email.created_at);
-  return Number.isFinite(sent) && at - sent < MACHINE_WINDOW_MS;
+/** What isMachineOpen needs to know about the email. Only Gmail's proxy is timed from delivery, so only it costs a query. */
+async function openTiming(env: Env, email: EmailRow, ua: string | null): Promise<OpenTiming> {
+  const sentAt = email.sent_at ?? email.created_at;
+  if (!isGoogleProxy(ua)) return { sentAt };
+  const r = await env.DB.prepare(
+    `SELECT MIN(CASE WHEN type = 'email.delivered' THEN created_at END) AS delivered, MAX(type = 'email.delivery_delayed') AS delayed
+       FROM email_events WHERE email_id = ? AND type IN ('email.delivered', 'email.delivery_delayed')`,
+  )
+    .bind(email.id)
+    .first<{ delivered: string | null; delayed: number | null }>();
+  return { sentAt, deliveredAt: r?.delivered ?? null, delayed: r?.delayed === 1 };
 }
 
 const OPEN_DEDUPE_MS = 10 * 60_000;
@@ -43,7 +43,7 @@ tracking.get("/o/:id", async (c) => {
     (async () => {
       const email = await getEmail(c.env, id);
       if (!email) return;
-      const machine = isMachineOpen(ua, email);
+      const machine = isMachineOpen(ua, await openTiming(c.env, email, ua));
       // One open event per email per 10 minutes. Machine and human opens are deduped separately, so a proxy
       // prefetch at delivery doesn't swallow the person's real open a minute later.
       if (await seenRecently(c.env, id, "email.opened", OPEN_DEDUPE_MS, " AND COALESCE(json_extract(data, '$.open.machine'), 0) = ?", [machine ? 1 : 0])) return;
